@@ -19,6 +19,8 @@ var bar_armor: ProgressBar
 var stars: HBoxContainer
 var toast_box: VBoxContainer
 var minimap_slot: Control
+var speedo: Speedo
+var _prompt_t := 0.0
 var _sub_t := 0.0
 var _toasts: Array = []
 var _star_t := 0.0
@@ -124,6 +126,12 @@ func _ready() -> void:
 	sub_panel.visible = false
 	root.add_child(sub_panel)
 
+	speedo = Speedo.new()
+	speedo.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	speedo.position = Vector2(-150, -132)
+	speedo.visible = false
+	root.add_child(speedo)
+
 	toast_box = VBoxContainer.new()
 	toast_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_box.position = Vector2(-260, 74)
@@ -216,9 +224,21 @@ func _process(delta: float) -> void:
 	if Game.wenv:
 		lbl_time.text = Game.wenv.time_string()
 	if Game.player:
-		bar_health.value = Game.player.health
-		bar_armor.value = Game.player.armor
-		bar_armor.visible = Game.player.armor > 0.0
+		var pl: Player = Game.player
+		bar_health.value = pl.health
+		bar_armor.value = pl.armor
+		bar_armor.visible = pl.armor > 0.0
+		speedo.v = pl.vehicle if pl.state == Player.St.VEHICLE else null
+		_prompt_t -= delta
+		if _prompt_t <= 0.0:
+			_prompt_t = 0.2
+			var txt := ""
+			if pl.state == Player.St.GROUND and Game.vehicles:
+				var v := Game.vehicles.find_enterable(pl.global_position, Player.ENTER_REACH)
+				if v:
+					txt = ("Get on " if v.kind == VehicleSpecs.Body.BIKE else "Enter ") + String(v.spec.get("name", "vehicle"))
+			if txt != lbl_prompt.text or prompt_panel.visible != (txt != ""):
+				prompt(txt)
 	lbl_fps.visible = Settings.show_fps
 	if lbl_fps.visible:
 		lbl_fps.text = "%d FPS  %.0f%%  %s" % [Engine.get_frames_per_second(), Settings.current_scale() * 100.0, Settings.PRESET_NAMES[Settings.preset]]

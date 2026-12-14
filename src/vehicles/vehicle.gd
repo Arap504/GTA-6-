@@ -1,0 +1,1042 @@
+class_name Vehicle
+extends RigidBody3D
+## Drivable vehicle: cars, vans, buses, trucks, motorbikes and boats.
+## Physics: one rigid body plus a raycast suspension per wheel (spring/damper sized from the axle
+## load and a ride frequency), slip-angle tyre model with a friction circle, engine torque curve
+## with a power cap, automatic gearbox with launch clutch, ABS-style brakes, handbrake, aero
+## drag + downforce and anti-roll bars. Motorbikes hold the body upright with a roll controller
+## and lean only the visuals; boats float on buoyancy points that follow the ocean wave function.
+## Visual state (lights, indicators, siren, dents, burn) goes to the shader as instance uniforms,
+## so all vehicles of one model share a single material.
+
+signal destroyed(v: Vehicle)
+signal crashed(v: Vehicle, dv: float)
+
+const G := 9.81
+const RHO := 1.225
+const SEA := 0.0
+const L_WORLD := 1
+const L_VEH := 2
+const L_PROP := 16
+const RAY_MASK := 1
+const BIKE := VehicleSpecs.Body.BIKE
+const BOAT := VehicleSpecs.Body.BOAT
+const FLIP := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))
+
+
+class Wheel:
+	extends RefCounted
+	var pos := Vector3.ZERO      # rest centre, vehicle local
+	var r := 0.33
+	var steer := false
+	var drive := false
+	var side := 1
+	var rear := false
+	var k := 30000.0             # spring rate N/m
+	var c := 2000.0              # damper N s/m
+	var cm := 375.0              # sprung corner mass
+	var travel := 0.2
+	var mount_y := 0.5
+	var comp := 0.0
+	var grounded := false
+	var contact := Vector3.ZERO
+	var normal := Vector3.UP
+	var fz := 0.0
+	var spin := 0.0
+	var spin_v := 0.0
+	var slip := 0.0
+	var share := 0.0
+	var brake_share := 0.25
+	var node: Node3D
+	var mesh: MeshInstance3D
+
+
+static var _shapes := {}
+static var _phys_mat: PhysicsMaterial
+
+var vid := "vantor"
+var spec: Dictionary
+var model: VehicleMesh.Model
+var kind := 0
+var paint := Color(0.6, 0.6, 0.62)
+var paint2 := Color(0.92, 0.92, 0.93)
+var persistent := false          # owned / mission vehicles are never recycled
+var owned := false
+var dirt := 0.0
+
+# driver inputs (player or AI)
+var throttle := 0.0
+var brake_in := 0.0
+var steer_in := 0.0
+var handbrake := false
+var driver: Node = null
+var is_player := false
+var ai_driven := false
+
+# state
+var engine_on := false
+var rpm := 0.0
+var gear := 1
+var steer := 0.0
+var steer_angle := 0.0
+var fwd_speed := 0.0
+var health := 1000.0
+var burn_t := -1.0
+var wrecked := false
+var lights_on := false
+var high_beam := false
+var siren_on := false
+var horn_on := false
+var indicator := 0               # bit 1 left, bit 2 right
+var hazard := false
+var submerged := 0.0
+var airborne := false
+var cockpit_eye := Vector3(-0.37, 1.2, 0.0)
+var drive_force := 0.0
+var brake_force := 0.0
+var load_k := 0.0
+var wheelspin := 0.0
+var skid := 0.0
+var last_hit_by: Node = null
+var tcs := true
+
+var wheels: Array[Wheel] = []
+var visual: Node3D
+var body_mi: MeshInstance3D
+var door_mi: Array[MeshInstance3D] = []
+var door_t := PackedFloat32Array()
+var door_goal := PackedFloat32Array()
+var steer_mi: MeshInstance3D
+var parts: Array[GeometryInstance3D] = []
+var dent_parts: Array[GeometryInstance3D] = []
+var dents: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+
+var _gears := PackedFloat32Array()
+var _final := 3.6
+var _power := 140000.0
+var _torque := 250.0
+var _idle := 850.0
+var _redline := 6500.0
+var _grip := 1.0
+var _cda := 0.66
+var _downforce := 0.0
+var _brake_max := 15000.0
+var _hb_force := 6000.0
+var _max_steer := 0.6
+var _com_h := 0.55
+var _roll_k := 0.5
+var _r_drive := 0.33
+var _shift_t := 0.0
+var _rev_t := 0.0
+var _rest_t := 0.0
+var _prev_v := Vector3.ZERO
+var _impacts: Array = []
+var _ray: PhysicsRayQueryParameters3D
+var _axles: Array = []
+var _buoy := PackedVector3Array()
+var _prop := Vector3.ZERO
+var _lights_v := Vector4(-1, -1, -1, -1)
+var _misc_v := Vector4(-1, -1, -1, -1)
+var _smoke: GPUParticles3D
+var _fire: GPUParticles3D
+var _head: SpotLight3D
+var _flip_t := 0.0
+var _lean := 0.0
+var _ind_auto := 0
+var _wreck_t := 0.0
+
+
+static func create(p_id: String, p_paint := Color(-1, 0, 0), p_paint2 := Color(-1, 0, 0)) -> Vehicle:
+	var v := Vehicle.new()
+	v.setup(p_id, p_paint, p_paint2)
+	return v
+
+
+func setup(p_id: String, p_paint := Color(-1, 0, 0), p_paint2 := Color(-1, 0, 0)) -> void:
+	vid = p_id
+	spec = VehicleSpecs.get_spec(p_id)
+	model = VehicleMesh.get_model(p_id)
+	kind = spec["body"]
+	name = "Veh_" + p_id
+	if p_paint.r >= 0.0:
+		paint = p_paint
+	elif spec.has("paint"):
+		paint = spec["paint"]
+	else:
+		paint = VehicleSpecs.COLORS[randi() % VehicleSpecs.COLORS.size()]
+	paint2 = p_paint2 if p_paint2.r >= 0.0 else spec.get("paint2", Color(0.92, 0.92, 0.93))
+	_physics_setup()
+	_visual_setup()
+
+
+# ================================================================== setup
+func _physics_setup() -> void:
+	mass = spec["mass"]
+	collision_layer = L_VEH
+	collision_mask = L_WORLD | L_VEH | L_PROP
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = model.com
+	_com_h = model.com.y
+	contact_monitor = true
+	max_contacts_reported = 4
+	can_sleep = true
+	if _phys_mat == null:
+		_phys_mat = PhysicsMaterial.new()
+		_phys_mat.friction = 0.45
+		_phys_mat.bounce = 0.05
+	physics_material_override = _phys_mat
+	var shapes: Array = _shapes.get(vid, [])
+	if shapes.is_empty():
+		for h in model.hulls:
+			var cs := ConvexPolygonShape3D.new()
+			cs.points = h
+			shapes.append(cs)
+		_shapes[vid] = shapes
+	for s: Shape3D in shapes:
+		var c := CollisionShape3D.new()
+		c.shape = s
+		add_child(c)
+	_ray = PhysicsRayQueryParameters3D.new()
+	_ray.collision_mask = RAY_MASK
+	_ray.exclude = [get_rid()]
+	_gears = PackedFloat32Array(spec["gears"])
+	_final = spec["final"]
+	_power = float(spec["power"]) * 1000.0
+	_torque = spec["torque"]
+	_idle = spec["idle"]
+	_redline = spec["redline"]
+	_grip = spec["grip"]
+	_cda = spec["cda"]
+	_downforce = spec["downforce"]
+	_max_steer = deg_to_rad(float(spec["steer"]))
+	_brake_max = mass * G * 1.05 * float(spec["brake"])
+	_hb_force = mass * G * 0.5
+	_roll_k = 0.5
+	if kind == VehicleSpecs.Body.BUS or kind == VehicleSpecs.Body.TRUCK:
+		_roll_k = 0.72
+	elif kind == BIKE:
+		_roll_k = 1.0
+	if kind == BOAT:
+		_buoy = model.extra.get("buoy", PackedVector3Array())
+		_prop = model.extra.get("prop", Vector3(0, 0.25, 3.6))
+		_power = float(spec["power"]) * 1000.0
+		return
+	var omega := TAU * float(spec["freq"])
+	var zeta: float = spec["damp"]
+	var zf_ax := 1e9
+	var zr_ax := -1e9
+	for wd: Dictionary in model.wheels:
+		var w := Wheel.new()
+		w.pos = wd["pos"]
+		w.r = wd["r"]
+		w.steer = wd["steer"]
+		w.drive = wd["drive"]
+		w.side = wd["side"]
+		w.rear = wd["rear"]
+		wheels.append(w)
+		zf_ax = minf(zf_ax, w.pos.z)
+		zr_ax = maxf(zr_ax, w.pos.z)
+	var lf := clampf((zr_ax - model.com.z) / maxf(zr_ax - zf_ax, 0.5), 0.2, 0.8)
+	var nf := 0
+	var nr := 0
+	var ndf := 0
+	var ndr := 0
+	for w in wheels:
+		if w.rear:
+			nr += 1
+			if w.drive:
+				ndr += 1
+		else:
+			nf += 1
+			if w.drive:
+				ndf += 1
+	var comp_rest := G / (omega * omega)
+	for w in wheels:
+		var axle_m := mass * ((1.0 - lf) if w.rear else lf)
+		w.cm = axle_m / float(nr if w.rear else nf)
+		w.k = w.cm * omega * omega
+		w.c = 2.0 * zeta * sqrt(w.k * w.cm)
+		w.travel = maxf(float(spec["travel"]), comp_rest + 0.08)
+		w.mount_y = w.pos.y + w.travel - comp_rest
+		w.comp = comp_rest
+		w.brake_share = (0.35 / nr) if w.rear else (0.65 / nf)
+		if w.drive:
+			if ndf > 0 and ndr > 0:
+				w.share = (0.6 / ndr) if w.rear else (0.4 / ndf)
+			else:
+				w.share = 1.0 / float(ndf + ndr)
+			_r_drive = w.r
+	# anti-roll bar pairs [left, right, stiffness]
+	for i in wheels.size():
+		var a := wheels[i]
+		if a.side >= 0:
+			continue
+		for j in wheels.size():
+			var b := wheels[j]
+			if b.side > 0 and b.rear == a.rear:
+				_axles.append([i, j, float(spec["arb"]) * a.k])
+				break
+
+
+func _visual_setup() -> void:
+	visual = Node3D.new()
+	visual.name = "Visual"
+	add_child(visual)
+	body_mi = MeshInstance3D.new()
+	body_mi.mesh = model.body
+	visual.add_child(body_mi)
+	parts.append(body_mi)
+	dent_parts.append(body_mi)
+	for k in model.doors.size():
+		var dd: Dictionary = model.doors[k]
+		var mi := MeshInstance3D.new()
+		mi.mesh = dd["mesh"]
+		visual.add_child(mi)
+		door_mi.append(mi)
+		parts.append(mi)
+		dent_parts.append(mi)
+	door_t.resize(model.doors.size())
+	door_goal.resize(model.doors.size())
+	if model.steer_mesh:
+		steer_mi = MeshInstance3D.new()
+		steer_mi.mesh = model.steer_mesh
+		steer_mi.transform = model.steer_xf
+		steer_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		visual.add_child(steer_mi)
+		parts.append(steer_mi)
+	for w in wheels:
+		w.node = Node3D.new()
+		w.node.position = w.pos
+		visual.add_child(w.node)
+		w.mesh = MeshInstance3D.new()
+		w.mesh.mesh = model.wheel_mesh_rear if w.rear else model.wheel_mesh
+		w.mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if w.side < 0:
+			w.mesh.basis = FLIP
+		w.node.add_child(w.mesh)
+		parts.append(w.mesh)
+	cockpit_eye = model.eye
+	body_mi.visibility_range_end = 340.0
+	for mi in door_mi:
+		mi.visibility_range_end = 220.0
+	for w in wheels:
+		w.mesh.visibility_range_end = 160.0
+	if steer_mi:
+		steer_mi.visibility_range_end = 40.0
+	for p in parts:
+		p.set_instance_shader_parameter("paint_col", paint)
+		p.set_instance_shader_parameter("paint2_col", paint2)
+	_push_state(true)
+
+
+func set_paint(c: Color, c2 := Color(-1, 0, 0)) -> void:
+	paint = c
+	if c2.r >= 0.0:
+		paint2 = c2
+	for p in parts:
+		p.set_instance_shader_parameter("paint_col", paint)
+		p.set_instance_shader_parameter("paint2_col", paint2)
+
+
+# ================================================================== seats & doors
+func seat_count() -> int:
+	return model.seats.size()
+
+
+## Where a character's root (feet origin) goes for seat `i`, vehicle local. `hs` = model scale.
+func seat_root(i: int, hs := 1.0) -> Transform3D:
+	var s: Dictionary = model.seats[clampi(i, 0, model.seats.size() - 1)]
+	var hip: Vector3 = s["hip"]
+	var off := Vector3(0, 0.51, 0.05)
+	match String(s["anim"]):
+		"drive":
+			off = Vector3(0, 0.48, 0.06)
+		"ride":
+			off = Vector3(0, 0.70, 0.0)
+	return Transform3D(Basis(), hip - off * hs)
+
+
+func seat_anim(i: int) -> String:
+	return String((model.seats[clampi(i, 0, model.seats.size() - 1)] as Dictionary)["anim"])
+
+
+func seat_door(i: int) -> int:
+	return int((model.seats[clampi(i, 0, model.seats.size() - 1)] as Dictionary)["door"])
+
+
+func seat_exit(i: int) -> Vector3:
+	return (model.seats[clampi(i, 0, model.seats.size() - 1)] as Dictionary)["exit"]
+
+
+func set_door(k: int, open: bool) -> void:
+	if k >= 0 and k < door_goal.size():
+		door_goal[k] = 1.0 if open else 0.0
+
+
+func door_amount(k: int) -> float:
+	return door_t[k] if k >= 0 and k < door_t.size() else 1.0
+
+
+func start_engine() -> void:
+	if wrecked or submerged > 0.6:
+		return
+	if not engine_on:
+		engine_on = true
+		rpm = _idle * 1.4
+		Audio.play_at("engine_start", global_position, 0.7)
+
+
+func stop_engine() -> void:
+	engine_on = false
+
+
+func speed_kmh() -> float:
+	return absf(fwd_speed) * 3.6
+
+
+func top_speed() -> float:
+	return VehicleSpecs.top_speed_kmh(vid) / 3.6
+
+
+func length() -> float:
+	return model.length
+
+
+# ================================================================== physics
+func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
+	var dt := st.step
+	var xf := st.transform
+	var lv := st.linear_velocity
+	var av := st.angular_velocity
+	_detect_impact(st, xf, lv)
+	_prev_v = lv
+	var b := xf.basis
+	var up := b.y
+	var fwd := -b.z
+	var origin := xf.origin
+	var com_g := xf * center_of_mass
+	fwd_speed = lv.dot(fwd)
+	if kind == BOAT:
+		_boat_forces(st, dt, xf, lv, av, com_g)
+		return
+	_drivetrain(dt)
+	_steering(dt, lv, b)
+	var space := st.get_space_state()
+	var grounded := 0
+	for w in wheels:
+		var mount := xf * Vector3(w.pos.x, w.mount_y, w.pos.z)
+		_ray.from = mount
+		_ray.to = mount - up * (w.travel + w.r)
+		var hit := space.intersect_ray(_ray)
+		if hit.is_empty():
+			w.grounded = false
+			w.comp = 0.0
+			w.fz = 0.0
+			continue
+		grounded += 1
+		w.grounded = true
+		var hp: Vector3 = hit["position"]
+		var comp := w.travel + w.r - mount.distance_to(hp)
+		var cv := (comp - w.comp) / dt
+		w.comp = comp
+		var fs := w.k * minf(comp, w.travel) + w.c * cv
+		if comp > w.travel:
+			fs += (comp - w.travel) * w.k * 10.0
+		fs = clampf(fs, 0.0, w.cm * G * 9.0)
+		w.fz = fs
+		w.contact = hp
+		w.normal = hit["normal"]
+		st.apply_force(up * fs, mount - origin)
+	for ax: Array in _axles:
+		var wl: Wheel = wheels[int(ax[0])]
+		var wr: Wheel = wheels[int(ax[1])]
+		var f := (wl.comp - wr.comp) * float(ax[2])
+		if wl.grounded:
+			st.apply_force(up * f, xf * Vector3(wl.pos.x, wl.mount_y, wl.pos.z) - origin)
+			wl.fz = maxf(0.0, wl.fz + f)
+		if wr.grounded:
+			st.apply_force(-up * f, xf * Vector3(wr.pos.x, wr.mount_y, wr.pos.z) - origin)
+			wr.fz = maxf(0.0, wr.fz - f)
+	airborne = grounded == 0
+	# --- tyres
+	var mu_surf := 1.0
+	if Game.wenv:
+		mu_surf -= 0.16 * float(Game.wenv.wet)
+	wheelspin = 0.0
+	skid = 0.0
+	# traction control: cap the drive force near what the driven tyres can transmit
+	var df := drive_force
+	if tcs and df != 0.0:
+		var lim := INF
+		for w in wheels:
+			if w.drive and w.grounded and w.share > 0.0:
+				lim = minf(lim, _grip * mu_surf * w.fz / w.share)
+		if lim < INF and absf(df) > lim * 1.2:
+			df = signf(df) * lim * 1.2
+	for w in wheels:
+		if not w.grounded:
+			if w.drive and drive_force != 0.0:
+				w.spin_v = lerpf(w.spin_v, signf(drive_force) * 60.0 * load_k, dt * 2.0)
+			else:
+				w.spin_v *= 0.99
+			continue
+		var n := w.normal
+		var wf := fwd
+		if w.steer:
+			wf = wf.rotated(up, -steer_angle)
+		wf = (wf - n * wf.dot(n)).normalized()
+		var ws := wf.cross(n)
+		var vp := lv + av.cross(w.contact - com_g)
+		var vlong := vp.dot(wf)
+		var vlat := vp.dot(ws)
+		var fmax := _grip * mu_surf * w.fz
+		var fx := df * w.share
+		var bf := brake_force * w.brake_share
+		if handbrake and w.rear:
+			bf = maxf(bf, _hb_force * 0.5)
+		if bf > 0.0:
+			if absf(vlong) > 0.6:
+				fx -= signf(vlong) * bf
+			else:
+				fx -= clampf(vlong * w.cm / dt * 0.5, -bf, bf)
+		fx -= clampf(vlong * 3.0, -1.0, 1.0) * 0.013 * w.fz
+		var alpha := atan2(vlat, maxf(absf(vlong), 1.5))
+		var fy := -fmax * sin(1.5 * atan(8.0 * alpha))
+		var fy_lo := clampf(-vlat * w.cm / dt * 0.45, -fmax, fmax)
+		fy = lerpf(fy_lo, fy, clampf((absf(vlong) - 0.5) / 4.0, 0.0, 1.0))
+		if handbrake and w.rear:
+			fy *= 0.5
+		# friction ellipse (tyres carry ~15% more longitudinally than laterally)
+		var f2 := Vector2(fx / 1.15, fy)
+		var fl := f2.length()
+		w.slip = 0.0
+		if fl > fmax and fl > 1.0:
+			w.slip = clampf(fl / maxf(fmax, 1.0) - 1.0, 0.0, 1.0)
+			f2 *= fmax / fl
+		f2.x *= 1.15
+		if absf(vlong) > 3.0:
+			skid = maxf(skid, maxf(w.slip, clampf(absf(alpha) * 2.5 - 0.3, 0.0, 1.0)))
+		var app := w.contact + up * (_com_h * _roll_k)
+		st.apply_force(wf * f2.x + ws * f2.y, app - origin)
+		var sv := vlong / w.r
+		if w.drive and w.slip > 0.05 and absf(drive_force * w.share) > bf:
+			sv += signf(drive_force) * w.slip * 30.0
+			wheelspin = maxf(wheelspin, w.slip)
+		elif bf > 0.0 and handbrake and w.rear:
+			sv *= 0.2
+		w.spin_v = sv
+	# --- aero
+	var spd := lv.length()
+	if spd > 0.5:
+		st.apply_central_force(-lv * (spd * 0.5 * RHO * _cda))
+	if _downforce > 0.0 and grounded > 0:
+		st.apply_force(-up * (0.5 * RHO * _downforce * fwd_speed * fwd_speed), com_g - origin)
+	if airborne and kind != BIKE:
+		var lvl := up.cross(Vector3.UP)
+		st.apply_torque((lvl * 1.2 - av * 0.25) * mass)
+	if kind == BIKE:
+		var roll_rate := av.dot(fwd)
+		st.apply_torque(fwd * (b.x.y * mass * 40.0 - roll_rate * mass * 8.0))
+		if grounded > 0:
+			var yaw_err := av.dot(up)
+			if absf(fwd_speed) < 1.0:
+				st.apply_torque(-up * yaw_err * mass * 2.0)
+	_water_drag(st, xf, lv, av, com_g)
+
+
+func _drivetrain(dt: float) -> void:
+	if driver == null or wrecked:
+		drive_force = 0.0
+		var parked := absf(fwd_speed) < 2.5
+		brake_force = _brake_max * (0.6 if parked else 0.04)
+		handbrake = parked
+		load_k = 0.0
+		rpm = move_toward(rpm, _idle if (engine_on and not wrecked) else 0.0, dt * 3000.0)
+		return
+	var thr := throttle
+	var brk := brake_in
+	if gear > 0:
+		if brk > 0.2 and thr < 0.1 and fwd_speed < 0.7:
+			_rev_t += dt
+			if _rev_t > 0.25:
+				gear = -1
+				_rev_t = 0.0
+		else:
+			_rev_t = 0.0
+	elif gear < 0:
+		if thr > 0.2 and brk < 0.1 and fwd_speed > -0.7:
+			gear = 1
+	if gear == 0:
+		gear = 1
+	var eff_thr := thr if gear > 0 else brk
+	var eff_brk := brk if gear > 0 else thr
+	if not engine_on:
+		eff_thr = 0.0
+	var ratio := (_gears[gear - 1] if gear > 0 else 3.3) * _final
+	var wheel_rpm := absf(fwd_speed) / _r_drive * ratio * 60.0 / TAU
+	var launch := 0.0
+	if gear == 1 or gear == -1:
+		launch = lerpf(_idle * 1.2 + eff_thr * _redline * 0.36, 0.0, clampf(absf(fwd_speed) / 6.0, 0.0, 1.0))
+	var target := maxf(maxf(wheel_rpm, launch), _idle) if engine_on else 0.0
+	if engine_on and absf(fwd_speed) < 0.5 and eff_brk > 0.1 and gear > 0:
+		target = _idle
+	rpm = lerpf(rpm, target, minf(1.0, dt * 12.0))
+	if _shift_t > 0.0:
+		_shift_t -= dt
+	elif gear > 0:
+		var ng := _gears.size()
+		if wheel_rpm > _redline * 0.93 and gear < ng and eff_thr > 0.05:
+			gear += 1
+			_shift_t = 0.24
+		elif gear > 1:
+			var lower := wheel_rpm * _gears[gear - 2] / _gears[gear - 1]
+			var down_at := _redline * (0.55 if eff_thr > 0.75 else 0.33)
+			if wheel_rpm < down_at and lower < _redline * 0.82:
+				gear -= 1
+				_shift_t = 0.16
+	var x := rpm / _redline
+	var shape := 0.0
+	if x < 0.55:
+		shape = 0.62 + 0.38 * sin(clampf(x / 0.55, 0.0, 1.0) * PI * 0.5)
+	else:
+		shape = 1.0 - 0.3 * pow((x - 0.55) / 0.45, 2.0)
+	var tq := _torque * shape
+	tq = minf(tq, _power / (maxf(rpm, _idle) * TAU / 60.0))
+	if rpm > _redline * 0.995:
+		tq *= 0.1
+	if _shift_t > 0.0:
+		tq *= 0.2
+	if health < 200.0:
+		tq *= 0.55
+	var f := eff_thr * tq * ratio * 0.88 / _r_drive
+	if gear < 0:
+		f = -f
+		if fwd_speed < -9.0:
+			f = 0.0
+	if eff_thr < 0.05 and absf(fwd_speed) > 1.0 and engine_on:
+		f -= signf(fwd_speed) * _torque * 0.16 * ratio / _r_drive * clampf(x * 1.6, 0.0, 1.0)
+	drive_force = f
+	brake_force = eff_brk * _brake_max
+	load_k = eff_thr
+
+
+func _steering(dt: float, lv: Vector3, b: Basis) -> void:
+	var tgt := steer_in if driver != null else 0.0
+	var rate := 2.4 if (absf(tgt) > absf(steer) and signf(tgt) == signf(steer)) else 4.5
+	if kind == BIKE:
+		rate *= 0.8
+	steer = move_toward(steer, tgt, rate * dt)
+	var spd := absf(fwd_speed)
+	var lim := maxf(_max_steer / (1.0 + spd * spd / 420.0), _max_steer * 0.12)
+	var a := steer * lim
+	if fwd_speed > 4.0 and kind != BIKE and not handbrake:
+		var beta := atan2(lv.dot(b.x), spd)
+		a += clampf(beta * 0.55, -_max_steer * 0.45, _max_steer * 0.45)
+	steer_angle = clampf(a, -_max_steer, _max_steer)
+
+
+func _water_drag(st: PhysicsDirectBodyState3D, xf: Transform3D, lv: Vector3, av: Vector3, com_g: Vector3) -> void:
+	if com_g.y > SEA + 1.5 or Game.city == null:
+		if submerged > 0.0:
+			submerged = 0.0
+		return
+	if Game.city.height_at(com_g.x, com_g.z) > SEA - 0.4:
+		submerged = 0.0
+		return
+	var depth := SEA - (com_g.y - 0.4)
+	submerged = clampf(depth / 1.3, 0.0, 1.0)
+	if submerged <= 0.0:
+		return
+	st.apply_central_force(Vector3.UP * mass * G * 0.8 * submerged - lv * mass * 1.6 * submerged)
+	st.apply_torque(-av * mass * 2.5 * submerged)
+	if submerged > 0.55 and engine_on:
+		engine_on = false
+
+
+func _boat_forces(st: PhysicsDirectBodyState3D, dt: float, xf: Transform3D, lv: Vector3, av: Vector3, com_g: Vector3) -> void:
+	var origin := xf.origin
+	var b := xf.basis
+	var up := b.y
+	var fwd := -b.z
+	var n := _buoy.size()
+	var kb := mass * G / (maxf(1.0, n) * 0.3)
+	var cb := mass / maxf(1.0, n) * 3.2
+	var sub := 0
+	for p in _buoy:
+		var gp := xf * p
+		var depth := water_y(gp.x, gp.z) - gp.y
+		if depth <= 0.0:
+			continue
+		sub += 1
+		var vp := lv + av.cross(gp - com_g)
+		var f := kb * minf(depth, 0.9) - cb * vp.y
+		st.apply_force(Vector3.UP * maxf(f, 0.0), gp - origin)
+	var frac := float(sub) / maxf(1.0, n)
+	submerged = frac
+	# drivetrain: throttle forward, brake = reverse thrust
+	var thr := 0.0
+	if driver != null and engine_on and not wrecked:
+		thr = throttle - brake_in * 0.5
+	steer = move_toward(steer, steer_in if driver != null else 0.0, dt * 2.5)
+	steer_angle = steer * _max_steer
+	rpm = lerpf(rpm, (_idle + absf(thr) * (_redline - _idle)) if engine_on else 0.0, minf(1.0, dt * 4.0))
+	load_k = absf(thr)
+	gear = 1 if thr >= 0.0 else -1
+	drive_force = thr * minf(_power * 0.62 / maxf(absf(fwd_speed), 3.0), mass * 3.2)
+	if frac <= 0.0:
+		return
+	var vl := b.transposed() * lv
+	var drag := Vector3(-vl.x * (absf(vl.x) * 250.0 + 600.0), 0.0, -vl.z * (absf(vl.z) * 8.0 + 50.0)) * (mass / 2300.0)
+	st.apply_central_force(b * drag * frac)
+	st.apply_torque(-av * mass * 3.0 * frac)
+	var pg := xf * _prop
+	if water_y(pg.x, pg.z) > pg.y - 0.2:
+		st.apply_force(fwd * drive_force, pg - origin)
+		var vz := -vl.z
+		var yaw := -steer * (clampf(absf(vz), 0.0, 14.0) * 0.6 + absf(thr) * 3.0) * mass * 0.45 * (1.0 if vz > -0.5 else -1.0)
+		st.apply_torque(up * yaw * frac)
+		st.apply_torque(fwd * steer * minf(absf(vz), 20.0) * mass * 0.05 * frac)
+		if vz > 6.0:
+			st.apply_force(up * mass * 0.7 * minf((vz - 6.0) / 12.0, 1.0), xf * Vector3(0, 0, -model.length * 0.3) - origin)
+
+
+## Ocean surface height (matches the vertex waves of water.gdshader).
+static func water_y(x: float, z: float) -> float:
+	var a := 0.3
+	if Game.wenv:
+		a *= 1.0 + clampf((float(Game.wenv.wind_strength) - 0.6) * 2.5, 0.0, 1.0) * 2.0
+	if Game.city:
+		a *= smoothstep(0.2, 5.0, SEA - Game.city.height_at(x, z))
+	var t := fmod(Time.get_ticks_msec() * 0.001, 3600.0)
+	var w := sin(x * 0.061 + z * 0.093 + t * 1.05) * 0.5 + sin(-x * 0.117 + z * 0.047 + t * 1.62) * 0.3 \
+		+ sin(x * 0.19 - z * 0.153 + t * 2.21) * 0.2
+	return SEA + w * a
+
+
+# ================================================================== damage
+func _detect_impact(st: PhysicsDirectBodyState3D, xf: Transform3D, lv: Vector3) -> void:
+	var dvv := lv - _prev_v
+	var dv := dvv.length()
+	if dv < 2.4 or st.get_contact_count() == 0:
+		return
+	var best := -1.0
+	var bp := Vector3.ZERO
+	var other: Object = null
+	for i in st.get_contact_count():
+		var imp := st.get_contact_impulse(i).length()
+		if imp > best:
+			best = imp
+			bp = st.get_contact_local_position(i)
+			other = st.get_contact_collider_object(i)
+	var lp := xf.affine_inverse() * bp
+	if best <= 0.0:
+		var dir := xf.basis.transposed() * (-dvv.normalized())
+		lp = center_of_mass + dir * model.half_ext
+	_impacts.append([dv, lp, other])
+
+
+func _apply_impact(dv: float, lp: Vector3, other: Object) -> void:
+	if other is Vehicle:
+		last_hit_by = (other as Vehicle).driver
+	crashed.emit(self, dv)
+	var sev := dv - 2.5
+	if sev <= 0.0:
+		return
+	var dmg := sev * 14.0 + sev * sev * 2.2
+	if kind == BIKE:
+		dmg *= 0.6
+	health -= dmg
+	_add_dent(lp, clampf(sev * 0.016, 0.015, 0.17))
+	Audio.play_at("crash", global_position, clampf(sev / 12.0, 0.2, 1.0))
+	if is_player:
+		if Game.main and Game.main.cam:
+			Game.main.cam.shake = minf(1.0, sev * 0.09)
+		if Settings.vibration:
+			Input.vibrate_handheld(int(clampf(sev * 14.0, 25.0, 180.0)))
+	if driver != null and dv > 14.0 and driver.has_method("damage"):
+		driver.damage((dv - 14.0) * (6.0 if kind == BIKE else 3.0), "crash")
+	if kind == BIKE and dv > 9.0 and driver != null and driver.has_method("eject_from_vehicle"):
+		driver.eject_from_vehicle(linear_velocity)
+	if health <= 0.0 and burn_t < 0.0 and not wrecked:
+		_start_fire()
+
+
+func _add_dent(lp: Vector3, s: float) -> void:
+	var he := model.half_ext
+	lp = Vector3(clampf(lp.x, -he.x, he.x), clampf(lp.y, 0.1, he.y * 2.0), clampf(lp.z, -he.z, he.z))
+	var slot := -1
+	for i in 4:
+		var d := dents[i]
+		if d.w > 0.0 and Vector3(d.x, d.y, d.z).distance_to(lp) < 0.55:
+			slot = i
+			var c := Vector3(d.x, d.y, d.z).lerp(lp, 0.3)
+			dents[i] = Vector4(c.x, c.y, c.z, minf(0.2, d.w + s * 0.6))
+			break
+	if slot < 0:
+		var low := 0
+		for i in 4:
+			if dents[i].w < dents[low].w:
+				low = i
+		slot = low
+		dents[slot] = Vector4(lp.x, lp.y, lp.z, maxf(s, dents[slot].w * 0.5))
+	for p in dent_parts:
+		p.set_instance_shader_parameter("dent%d" % slot, dents[slot])
+
+
+func repair() -> void:
+	health = 1000.0
+	burn_t = -1.0
+	wrecked = false
+	for i in 4:
+		dents[i] = Vector4.ZERO
+		for p in dent_parts:
+			p.set_instance_shader_parameter("dent%d" % i, Vector4.ZERO)
+	if _fire:
+		_fire.queue_free()
+		_fire = null
+	if _smoke:
+		_smoke.queue_free()
+		_smoke = null
+	dirt = 0.0
+	_push_state(true)
+
+
+func _engine_pos() -> Vector3:
+	var hp := Vector3(0, 0.8, -model.length * 0.32)
+	if not model.head_pos.is_empty():
+		hp = model.head_pos[0]
+		hp.x = 0.0
+		hp.z += 0.55
+		hp.y += 0.15
+	if String(spec["class"]) == "Super":
+		hp = Vector3(0, 0.75, model.length * 0.22)
+	return hp
+
+
+func _start_fire() -> void:
+	burn_t = 0.0
+	engine_on = false
+	_fire = Fx.fire(14, 0.9)
+	_fire.position = _engine_pos()
+	visual.add_child(_fire)
+	_fire.emitting = true
+
+
+func explode() -> void:
+	if wrecked:
+		return
+	wrecked = true
+	engine_on = false
+	health = 0.0
+	siren_on = false
+	sleeping = false
+	apply_central_impulse(Vector3.UP * mass * 5.0 + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * mass * 1.2)
+	apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * mass * 1.4)
+	Fx.explosion(get_parent(), global_position + Vector3(0, 0.8, 0), 1.0 if kind != BIKE else 0.6)
+	Audio.play_at("explosion", global_position, 1.0)
+	for i in 4:
+		_add_dent(Vector3(randf_range(-0.6, 0.6), randf_range(0.6, 1.2), randf_range(-1.5, 1.5)), 0.12)
+	if _fire == null:
+		_start_fire()
+	_fire.amount = 22
+	if Game.main and Game.main.cam:
+		var cd: float = Game.main.cam.camera.global_position.distance_to(global_position)
+		Game.main.cam.shake = clampf(1.4 - cd / 40.0, 0.0, 1.0)
+	var p: Node3D = Game.player
+	if p and is_instance_valid(p) and p.has_method("damage"):
+		if p.get("vehicle") == self:
+			p.damage(500.0, "explosion")
+		else:
+			var d := p.global_position.distance_to(global_position)
+			if d < 8.0:
+				p.damage(120.0 * (1.0 - d / 8.0), "explosion")
+	if Game.vehicles:
+		for v: Vehicle in Game.vehicles.near(global_position, 7.0):
+			if v != self and not v.wrecked:
+				v.sleeping = false
+				var dd := v.global_position - global_position
+				v.apply_central_impulse((dd.normalized() + Vector3.UP * 0.6) * v.mass * 3.0 * (1.0 - dd.length() / 7.0))
+				v.health -= 450.0 * (1.0 - dd.length() / 7.0)
+				if v.health <= 0.0 and v.burn_t < 0.0:
+					v._start_fire()
+	_push_state(true)
+	destroyed.emit(self)
+
+
+# ================================================================== per-tick logic & visuals
+func _physics_process(dt: float) -> void:
+	if is_player and driver != null:
+		throttle = Controls.throttle
+		brake_in = Controls.brake
+		steer_in = Controls.steer
+		handbrake = Controls.held("handbrake") or Controls.held("jump")
+		horn_on = Controls.held("horn")
+	if not _impacts.is_empty():
+		var q := _impacts.duplicate()
+		_impacts.clear()
+		for imp: Array in q:
+			_apply_impact(imp[0], imp[1], imp[2])
+	if driver != null and sleeping:
+		sleeping = false
+	if sleeping or freeze:
+		return
+	_update_wheels(dt)
+	_update_doors(dt)
+	if steer_mi:
+		steer_mi.transform = model.steer_xf * Transform3D(Basis(model.steer_axis, -steer_angle * model.steer_ratio), Vector3.ZERO)
+	if kind == BIKE:
+		var lean := 0.0
+		if not airborne:
+			lean = atan(fwd_speed * angular_velocity.dot(global_basis.y) / G)
+		lean = clampf(lean, -0.8, 0.8) * clampf(absf(fwd_speed) / 3.0, 0.0, 1.0)
+		_lean = lerpf(_lean, lean, minf(1.0, dt * 6.0))
+		visual.rotation.z = _lean
+	_auto_indicators()
+	_damage_fx(dt)
+	_push_state(false)
+	_update_headlight()
+	_rest_logic(dt)
+
+
+func _update_wheels(dt: float) -> void:
+	for w in wheels:
+		var y := w.mount_y - (w.travel - clampf(w.comp, 0.0, w.travel))
+		w.node.position = Vector3(w.pos.x, y, w.pos.z)
+		w.node.basis = Basis(Vector3.UP, -steer_angle) if w.steer else Basis()
+		w.spin = fposmod(w.spin - w.spin_v * dt, TAU)
+		var sb := Basis(Vector3.RIGHT, w.spin)
+		w.mesh.basis = sb * FLIP if w.side < 0 else sb
+
+
+func _update_doors(dt: float) -> void:
+	for k in door_mi.size():
+		if door_t[k] == door_goal[k]:
+			continue
+		door_t[k] = move_toward(door_t[k], door_goal[k], dt * 3.4)
+		var dd: Dictionary = model.doors[k]
+		var hinge: Vector3 = dd["hinge"]
+		var t := door_t[k]
+		var a: float = float(dd["open"]) * (t * t * (3.0 - 2.0 * t))
+		var rb := Basis(Vector3.UP, a)
+		door_mi[k].transform = Transform3D(rb, hinge - rb * hinge)
+
+
+func _auto_indicators() -> void:
+	if driver == null or not engine_on or ai_driven:
+		_ind_auto = 0
+		indicator = 0 if not ai_driven else indicator
+		return
+	var spd := absf(fwd_speed)
+	if spd < 9.0 and absf(steer) > 0.45:
+		_ind_auto = 1 if steer < 0.0 else 2
+	elif absf(steer) < 0.15 or spd > 14.0:
+		_ind_auto = 0
+	indicator = _ind_auto
+
+
+func _damage_fx(dt: float) -> void:
+	if burn_t >= 0.0:
+		burn_t += dt
+		if not wrecked and burn_t > 6.5:
+			explode()
+	if wrecked:
+		_wreck_t += dt
+		if _fire and _wreck_t > 30.0:
+			_fire.emitting = false
+	if health < 380.0 and _smoke == null and kind != BOAT:
+		_smoke = Fx.smoke(10, 0.25 if health > 200.0 else 0.8, 0.8)
+		_smoke.position = _engine_pos() + Vector3(0, 0.2, 0)
+		visual.add_child(_smoke)
+		_smoke.emitting = true
+	elif _smoke and health < 200.0 and _smoke.amount < 14:
+		_smoke.queue_free()
+		_smoke = Fx.smoke(14, 0.8, 1.0)
+		_smoke.position = _engine_pos() + Vector3(0, 0.2, 0)
+		visual.add_child(_smoke)
+		_smoke.emitting = true
+
+
+func _push_state(force: bool) -> void:
+	var night: float = Game.wenv.night if Game.wenv else 0.0
+	var head := 0.0
+	if engine_on and not wrecked and (lights_on or night > 0.35 or (Game.wenv and float(Game.wenv.fog) > 0.5)):
+		head = 2.0 if high_beam else 1.0
+	var brk := 0.0
+	if engine_on and driver != null and (brake_force > 80.0 or (handbrake and absf(fwd_speed) > 0.5)):
+		brk = 1.0
+	var ind := float(indicator | (3 if hazard else 0))
+	var rev := 1.0 if engine_on and driver != null and gear < 0 else 0.0
+	var l := Vector4(head, brk, ind, rev)
+	var m := Vector4(dirt, 1.0 if wrecked else 0.0, 1.0 if siren_on else 0.0, 1.0 if engine_on else 0.0)
+	if force or l != _lights_v:
+		_lights_v = l
+		for p in parts:
+			p.set_instance_shader_parameter("lights", l)
+	if force or m != _misc_v:
+		_misc_v = m
+		for p in parts:
+			p.set_instance_shader_parameter("misc", m)
+
+
+func _update_headlight() -> void:
+	var want := is_player and _lights_v.x > 0.5 and Settings.preset >= 1
+	if want and _head == null:
+		_head = SpotLight3D.new()
+		_head.light_color = Color(1.0, 0.95, 0.86)
+		_head.spot_angle = 36.0
+		_head.spot_attenuation = 0.9
+		_head.shadow_enabled = false
+		_head.light_specular = 0.4
+		var hp := Vector3(0, 0.7, -model.length * 0.5)
+		if not model.head_pos.is_empty():
+			hp = model.head_pos[0]
+		_head.position = Vector3(0, hp.y, hp.z - 0.1)
+		_head.rotation.x = deg_to_rad(-6.0)
+		visual.add_child(_head)
+	elif not want and _head:
+		_head.queue_free()
+		_head = null
+	if _head:
+		_head.light_energy = 7.0 if _lights_v.x > 1.5 else 4.5
+		_head.spot_range = 70.0 if _lights_v.x > 1.5 else 45.0
+
+
+func _rest_logic(dt: float) -> void:
+	if driver != null or burn_t >= 0.0 or kind == BOAT:
+		_rest_t = 0.0
+		if is_player:
+			_flip_check(dt)
+		return
+	if linear_velocity.length_squared() < 0.01 and angular_velocity.length_squared() < 0.004:
+		_rest_t += dt
+		if _rest_t > 1.0:
+			sleeping = true
+	else:
+		_rest_t = 0.0
+
+
+func _flip_check(dt: float) -> void:
+	if global_basis.y.y < 0.35 and linear_velocity.length() < 1.5:
+		_flip_t += dt
+		if _flip_t > 2.5:
+			_flip_t = 0.0
+			var f := -global_basis.z
+			f.y = 0.0
+			if f.length() < 0.1:
+				f = Vector3.FORWARD
+			var yaw := atan2(-f.x, -f.z)
+			global_transform = Transform3D(Basis(Vector3.UP, yaw), global_position + Vector3(0, 1.2, 0))
+			linear_velocity = Vector3.ZERO
+			angular_velocity = Vector3.ZERO
+			reset_physics_interpolation()
+	else:
+		_flip_t = 0.0
+
+
+## Place the vehicle (resting on its wheels) at a world position.
+func place(p: Vector3, yaw: float) -> void:
+	global_transform = Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0, 0.02, 0))
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_prev_v = Vector3.ZERO
+	reset_physics_interpolation()

@@ -107,8 +107,8 @@ func _process(dt: float) -> void:
 		camera.global_position = tgt_xf * eye
 		var look_yaw := clampf(yaw, -1.4, 1.4) if _idle_look > 0.0 else 0.0
 		yaw = lerpf(yaw, 0.0, minf(1.0, dt * 1.5)) if _idle_look <= 0.0 else yaw
-		camera.global_basis = b * Basis(Vector3.UP, look_yaw) * Basis(Vector3.RIGHT, clampf(pitch * 0.5, -0.4, 0.3))
-		camera.fov = lerpf(camera.fov, fov_base + 4.0, dt * 2.0)
+		camera.global_basis = b * Basis(Vector3.UP, look_yaw) * Basis(Vector3.RIGHT, clampf(pitch * 0.5 - 0.1, -0.5, 0.25))
+		camera.fov = lerpf(camera.fov, fov_base + 9.0, minf(1.0, dt * 3.0))
 		return
 	# auto-follow behind the direction of travel
 	var follow := Settings.auto_center_cam and _idle_look <= 0.0
@@ -131,7 +131,7 @@ func _process(dt: float) -> void:
 	var want_pos := pivot + rot.z * d
 	# collision
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(pivot, want_pos + rot.z * 0.3, 1)
+	var q := PhysicsRayQueryParameters3D.create(pivot, want_pos + rot.z * 0.3, 1 | 16)
 	q.exclude = exclude
 	var hit := space.intersect_ray(q)
 	var cd := d

@@ -9,7 +9,7 @@ func _initialize() -> void:
 	var bad := 0
 	for f: String in files:
 		var s: Script = ResourceLoader.load(f, "", ResourceLoader.CACHE_MODE_REUSE)
-		if s == null:
+		if s == null or not s.can_instantiate():
 			bad += 1
 			print("FAILED: ", f)
 	print("checked %d scripts, %d failed" % [files.size(), bad])

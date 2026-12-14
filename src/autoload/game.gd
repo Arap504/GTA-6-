@@ -39,6 +39,7 @@ var city: CityData
 var streamer: Node
 var wenv: Node
 var wanted := 0
+var vehicles: VehicleManager
 
 
 func _process(delta: float) -> void:
