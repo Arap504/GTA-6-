@@ -49,3 +49,28 @@ static func lamp_on(node: int, axis: int, k: int) -> bool:
 ## Pedestrians may cross the road along `axis` while the crossing traffic is stopped.
 static func walk_ok(node: int, road_axis: int) -> bool:
 	return state(node, road_axis) == RED and state(node, 1 - road_axis) != YELLOW
+
+
+## Seconds of pedestrian phase left for crossing the road along `road_axis` (0 if not walking now).
+static func walk_left(node: int, road_axis: int) -> float:
+	var base := fmod(time + offset(node), CYCLE)
+	var k := 0
+	while k < 64:
+		if not _walk_at(fmod(base + k * 0.5, CYCLE), road_axis):
+			return k * 0.5
+		k += 1
+	return 32.0
+
+
+static func _state_at(t: float, axis: int) -> int:
+	if axis == 0:
+		return GREEN if t < 12.0 else (YELLOW if t < 15.0 else RED)
+	if t >= 16.0 and t < 28.0:
+		return GREEN
+	if t >= 28.0 and t < 31.0:
+		return YELLOW
+	return RED
+
+
+static func _walk_at(t: float, road_axis: int) -> bool:
+	return _state_at(t, road_axis) == RED and _state_at(t, 1 - road_axis) != YELLOW

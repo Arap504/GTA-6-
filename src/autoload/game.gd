@@ -5,6 +5,8 @@ extends Node
 signal money_changed(cash: int, bank: int)
 signal notify(text: String, icon: String)
 signal state_loaded
+## Something the police may care about happened (kind e.g. "hit_pedestrian", severity 1..5).
+signal crime(kind: String, pos: Vector3, severity: int)
 
 const PLAYER_NAME := "Kai Navarro"
 
@@ -40,6 +42,8 @@ var streamer: Node
 var wenv: Node
 var wanted := 0
 var vehicles: VehicleManager
+var traffic: Node
+var peds: Node
 
 
 func _process(delta: float) -> void:

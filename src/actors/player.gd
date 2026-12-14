@@ -46,7 +46,7 @@ var veh_cam := 0              # 0 chase, 1 far chase, 2 cockpit
 
 func _ready() -> void:
 	collision_layer = L_PLAYER
-	collision_mask = 1 | 2 | 16
+	collision_mask = 1 | 2 | 4 | 16
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.45
 	floor_stop_on_slope = true
@@ -278,6 +278,8 @@ func try_enter_vehicle() -> bool:
 	if Game.vehicles == null:
 		return false
 	var v := Game.vehicles.find_enterable(global_position, ENTER_REACH)
+	if v == null and Game.traffic != null:
+		v = Game.traffic.take_near(global_position, ENTER_REACH * 0.6)
 	if v == null:
 		return false
 	enter_vehicle(v, 0)

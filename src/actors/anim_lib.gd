@@ -249,6 +249,17 @@ static func _build() -> AnimationLibrary:
 		d["head"] = Vector3(-24.0, 0, 0)
 		d["neck"] = Vector3(-8.0, 0, 0)
 		return d))
+	# walking while looking at a phone held in both hands
+	lib.add_animation("walk_phone", _clip(1.1, true, 16, func(t: float) -> Dictionary:
+		var d := _gait(t, 20.0, 50.0, 0.0, 0.0, 2.0, 0.022)
+		var w := TAU * t
+		d["upper_arm.R"] = Vector3(18.0, 0, 8.0)
+		d["upper_arm.L"] = Vector3(18.0, 0, -8.0)
+		d["lower_arm.R"] = Vector3(95.0 + 2.0 * sin(w * 2.0), 0, -12.0)
+		d["lower_arm.L"] = Vector3(95.0 + 2.0 * sin(w * 2.0), 0, 12.0)
+		d["head"] = Vector3(-22.0, 0, 0)
+		d["neck"] = Vector3(-6.0, 0, 0)
+		return d))
 	lib.add_animation("talk", _clip(4.0, true, 16, func(t: float) -> Dictionary:
 		var d := _all_bones_zero()
 		var w := TAU * t

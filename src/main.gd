@@ -33,6 +33,20 @@ var _auto_t := 0.0
 var _auto_shots := 0
 var _load_wait := 0
 var _veh_task := -1
+var _ai_task := -1
+var _graph: RoadGraph
+var _looks: Array[Dictionary] = []
+var _spots: Array = []
+var traffic: Traffic
+var _no_traffic := false
+var _traffic_test := false
+var _peds_test := false
+var _tt_corner := Vector3.ZERO
+var _tt_car: Vehicle
+var _no_peds := false
+var peds: Peds
+var _tt_node := -1
+var _tt_log := 0.0
 var _drive_test := false
 var _test_veh := ""
 var _test_log_t := 0.0
@@ -52,6 +66,14 @@ func _ready() -> void:
 			_autoplay = float(a.substr(5)) if a.length() > 5 else 0.0
 		elif a == "fps":
 			Settings.show_fps = true
+		elif a == "notraffic":
+			_no_traffic = true
+		elif a == "traffic":
+			_traffic_test = true
+		elif a == "peds":
+			_peds_test = true
+		elif a == "nopeds":
+			_no_peds = true
 		elif a == "drive":
 			_drive_test = true
 		elif a.begins_with("veh="):
@@ -127,12 +149,18 @@ func _process(_delta: float) -> void:
 			var prog := streamer.preload_progress(_spawn)
 			boot_progress = prog
 			var veh_ok := _veh_task < 0 or WorkerThreadPool.is_group_task_completed(_veh_task)
-			if prog >= 1.0 and _load_wait > 3 and veh_ok:
+			var ai_ok := _ai_task < 0 or WorkerThreadPool.is_task_completed(_ai_task)
+			if prog >= 1.0 and _load_wait > 3 and veh_ok and ai_ok:
 				if _veh_task >= 0:
 					WorkerThreadPool.wait_for_group_task_completion(_veh_task)
 					_veh_task = -1
 					printerr("vehicle models ready ms ", Time.get_ticks_msec() - _t0)
+				if _ai_task >= 0:
+					WorkerThreadPool.wait_for_task_completion(_ai_task)
+					_ai_task = -1
+					printerr("road graph ready ms ", Time.get_ticks_msec() - _t0, " lanes ", _graph.pts.size(), " road ", _graph.n_road, " walk ", _graph.w_pos.size())
 				_place_player()
+				_start_ai()
 				phase = Phase.PLAY
 				printerr("play ms ", Time.get_ticks_msec() - _t0)
 		Phase.PLAY:
@@ -165,6 +193,24 @@ func start_game() -> void:
 	_load_wait = 0
 	# vehicle meshes are generated on the worker pool behind the loading screen
 	_veh_task = VehicleMesh.prewarm(Array(VehicleSpecs.ids()))
+	if _graph == null and _ai_task < 0:
+		_looks = Traffic.make_looks(14)
+		CharModel.material()
+		var cb := streamer.cb
+		_ai_task = WorkerThreadPool.add_task(func() -> void:
+			var t0 := Time.get_ticks_msec()
+			var g := RoadGraph.new()
+			g.build(city, cb)
+			var t1 := Time.get_ticks_msec()
+			_spots = Traffic.park_spots(city)
+			var t2 := Time.get_ticks_msec()
+			Traffic.prebake(_looks)
+			var t3 := Time.get_ticks_msec()
+			Crowd.build_anim()
+			for lk in _looks:
+				Crowd.mesh_for(lk)
+			printerr("ai build: graph %d ms, spots %d ms (%d), drivers %d ms, crowd %d ms" % [t1 - t0, t2 - t1, _spots.size(), t3 - t2, Time.get_ticks_msec() - t3])
+			_graph = g, false, "road graph")
 	phase = Phase.LOADING
 
 
@@ -194,6 +240,17 @@ func _place_player() -> void:
 	cam.yaw = _spawn_yaw + PI
 	Controls.context = "foot"
 	_spawn_demo_vehicles()
+
+
+func _start_ai() -> void:
+	if traffic == null and _graph != null and not _no_traffic:
+		traffic = Traffic.new()
+		add_child(traffic)
+		traffic.setup(_graph, _looks, _spots)
+	if peds == null and _graph != null and not _no_peds:
+		peds = Peds.new()
+		add_child(peds)
+		peds.setup(_graph, city, _looks)
 
 
 ## Starter vehicles parked along the kerb near the spawn point, plus a boat at the marina.
@@ -290,6 +347,12 @@ func _auto_test(dt: float) -> void:
 	if _drive_test:
 		_auto_drive(dt)
 		return
+	if _traffic_test:
+		_auto_traffic(dt)
+		return
+	if _peds_test:
+		_auto_peds(dt)
+		return
 	_auto_t += dt
 	var t := _auto_t
 	var mv := Vector2.ZERO
@@ -316,6 +379,159 @@ func _auto_test(dt: float) -> void:
 	if _autoplay > 0.0 and t > _autoplay:
 		printerr("autoplay done")
 		get_tree().quit()
+
+
+## Pedestrian test: camera at a street corner next to a signalised junction; logs and screenshots.
+func _auto_peds(dt: float) -> void:
+	_auto_t += dt
+	var t := _auto_t
+	if _tt_node < 0:
+		var best := -1
+		var bd := 1e9
+		for n in city.node_pos.size():
+			if city.node_signal[n] == 1 and city.node_grid[n] == 1:
+				var d := city.node_pos[n].distance_to(player.global_position)
+				if d < bd:
+					bd = d
+					best = n
+		_tt_node = best
+		var np := city.node_pos[best]
+		var corner := _graph.w_pos[_graph.nearest_walk(np + Vector3(city.node_hx[best] + 1.5, 0, city.node_hz[best] + 1.5), 20.0)]
+		_tt_corner = corner
+		# the player only anchors the simulation here: hidden and without collision
+		player.teleport(corner + Vector3(10, 0.3, 0), 0.0)
+		player.visible = false
+		player.set_collision_enabled(false)
+		var wi := _graph.nearest_walk(corner, 1.0)
+		var sw: Vector2 = _graph.w_sw[wi] if wi >= 0 else Vector2(3, 3)
+		var cp := corner + Vector3(17.0, 1.75, sw.y * 0.5 - 0.35)
+		var look := np + Vector3(0, 0.9, 0)
+		if _args_has("high"):
+			cp = corner + Vector3(16.0, 20.0, 22.0)
+		var xf := Transform3D(Basis.looking_at(look - cp, Vector3.UP), cp)
+		cam.cinematic(xf, xf, 0.01)
+	_tt_log -= dt
+	if _tt_log <= 0.0 and peds:
+		_tt_log = 1.0
+		var parts := PackedStringArray()
+		for st in Peds.St.size():
+			var c := peds.count_state(st)
+			if c > 0:
+				parts.append("%s %d" % [Peds.St.keys()[st], c])
+		printerr("t %.0f peds %d [%s] peds %.2f ms (max %.2f) traffic %.2f ms  fps %d  removed %s" % [t, peds.alive(), ", ".join(parts),
+			peds.perf_ms, peds.perf_max, traffic.perf_ms if traffic else 0.0, Engine.get_frames_per_second(), peds.removed])
+	if t > 14.0 and _tt_car == null and _args_has("hit"):
+		# drive a car along the sidewalk through the people (held at speed for a few seconds)
+		_tt_car = vehicles.spawn("vantor", _tt_corner + Vector3(36, 0.6, 0), PI * 0.5)
+		_tt_car.freeze = false
+	if _tt_car != null and is_instance_valid(_tt_car) and t < 17.5:
+		_tt_car.sleeping = false
+		var lv := _tt_car.linear_velocity
+		_tt_car.linear_velocity = Vector3(-12.0, lv.y, 0.0)
+		_tt_car.angular_velocity = Vector3.ZERO
+	var marks := [3.0, 8.0, 13.0, 15.2, 16.0, 18.0, 23.0, 28.0]
+	if _auto_shots < marks.size() and t >= marks[_auto_shots]:
+		DirAccess.make_dir_recursive_absolute(_out_dir)
+		var path := "%s/peds_%02d.png" % [_out_dir, _auto_shots]
+		get_viewport().get_texture().get_image().save_png(path)
+		printerr("saved ", path)
+		_auto_shots += 1
+	if t > 30.0:
+		get_tree().quit()
+
+
+## Traffic test: fixed camera over the nearest signalised junction, logs and screenshots.
+func _auto_traffic(dt: float) -> void:
+	_auto_t += dt
+	var t := _auto_t
+	if _tt_node < 0:
+		var best := -1
+		var bd := 1e9
+		for n in city.node_pos.size():
+			if city.node_signal[n] == 1:
+				var d := city.node_pos[n].distance_to(player.global_position)
+				if d < bd:
+					bd = d
+					best = n
+		_tt_node = best
+		var np := city.node_pos[best]
+		player.teleport(np + Vector3(13, 0.3, 13), 0.0)
+		var cp := np + Vector3(30, 24, 30)
+		if _args_has("top"):
+			cp = np + Vector3(0, 75, 0.01)
+			_debug_lanes(np, 90.0)
+		var xf := Transform3D(Basis.looking_at(np - cp, Vector3.UP), cp)
+		cam.cinematic(xf, xf, 0.01)
+	_tt_log -= dt
+	if _tt_log <= 0.0 and traffic:
+		_tt_log = 1.0
+		var wait := 0
+		var vs := 0.0
+		var n := 0
+		for A in traffic.agents:
+			if A.dead or A.mode != Traffic.Mode.RAIL:
+				continue
+			n += 1
+			vs += A.v
+			if A.v < 0.3:
+				wait += 1
+		var sig := TrafficSignals.state(_tt_node, 0)
+		printerr("t %.0f rail %d phys %d parked %d waiting %d avg %.1f m/s sigNS %d  traffic %.2f ms (max %.2f)  fps %d" % [t, traffic.count(Traffic.Mode.RAIL),
+			traffic.count(Traffic.Mode.PHYS), traffic.count(Traffic.Mode.PARKED), wait, vs / maxf(n, 1), sig, traffic.perf_ms, traffic.perf_max, Engine.get_frames_per_second()])
+		for A in traffic.agents:
+			if not A.dead and A.mode == Traffic.Mode.RAIL and A.stopped_t > 40.0:
+				printerr("   stuck lane %d kind %d s %.1f/%.1f gap %.1f obs %s wait %.1f pos %s" % [A.lane, _graph.kind[A.lane], A.s, A.len, A.gap, A.lead_obs, A.wait_t, A.pos])
+	var marks := [3.0, 8.0, 13.0, 18.0, 23.0, 28.0]
+	if _auto_shots < marks.size() and t >= marks[_auto_shots]:
+		DirAccess.make_dir_recursive_absolute(_out_dir)
+		var path := "%s/traffic_%02d.png" % [_out_dir, _auto_shots]
+		get_viewport().get_texture().get_image().save_png(path)
+		printerr("saved ", path)
+		_auto_shots += 1
+	if t > 30.0:
+		printerr("traffic test done")
+		get_tree().quit()
+
+
+func _args_has(a: String) -> bool:
+	return OS.get_cmdline_user_args().has(a)
+
+
+## Debug overlay: road lanes (green, white tick at the end = direction) and connectors (yellow
+## straight, cyan right, magenta left).
+func _debug_lanes(c: Vector3, r: float) -> void:
+	var im := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.no_depth_test = true
+	im.surface_begin(Mesh.PRIMITIVE_LINES, mat)
+	for l in _graph.pts.size():
+		var P: PackedVector3Array = _graph.pts[l]
+		if P[0].distance_to(c) > r and P[P.size() - 1].distance_to(c) > r:
+			continue
+		var col := Color(0.1, 1.0, 0.2)
+		if _graph.kind[l] == RoadGraph.CONN:
+			col = [Color(1, 1, 0.1), Color(0.1, 1, 1), Color(1, 0.2, 1), Color(1, 0.5, 0)][_graph.turn[l]]
+		for k in P.size() - 1:
+			im.surface_set_color(col)
+			im.surface_add_vertex(P[k] + Vector3(0, 0.3, 0))
+			im.surface_add_vertex(P[k + 1] + Vector3(0, 0.3, 0))
+		if _graph.kind[l] == RoadGraph.ROAD:
+			var e := P[P.size() - 1]
+			var d := (e - P[P.size() - 2]).normalized()
+			var rr := Vector3(-d.z, 0, d.x)
+			im.surface_set_color(Color.WHITE)
+			im.surface_add_vertex(e + Vector3(0, 0.3, 0) - d * 2.0 + rr * 0.8)
+			im.surface_add_vertex(e + Vector3(0, 0.3, 0))
+			im.surface_set_color(Color.RED)
+			var sp := _graph.point(l, _graph.stop_s[l])
+			im.surface_add_vertex(sp + Vector3(0, 0.3, 0) - rr * 1.5)
+			im.surface_add_vertex(sp + Vector3(0, 0.3, 0) + rr * 1.5)
+	im.surface_end()
+	var mi := MeshInstance3D.new()
+	mi.mesh = im
+	add_child(mi)
 
 
 func _shot_step() -> void:

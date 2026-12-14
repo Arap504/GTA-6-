@@ -37,6 +37,12 @@ const CLOTH_COLS := [Color(0.08, 0.08, 0.09), Color(0.92, 0.92, 0.9), Color(0.16
 	Color(0.25, 0.35, 0.22), Color(0.55, 0.52, 0.45), Color(0.75, 0.6, 0.35), Color(0.2, 0.45, 0.65), Color(0.85, 0.45, 0.2),
 	Color(0.6, 0.62, 0.66), Color(0.35, 0.18, 0.4), Color(0.95, 0.8, 0.3), Color(0.82, 0.42, 0.5), Color(0.12, 0.3, 0.3)]
 const DENIM := [Color(0.18, 0.24, 0.38), Color(0.1, 0.13, 0.2), Color(0.3, 0.38, 0.52), Color(0.08, 0.08, 0.1), Color(0.55, 0.5, 0.42)]
+const SHOE_COLS := [Color(0.06, 0.06, 0.06), Color(0.9, 0.9, 0.9), Color(0.35, 0.22, 0.12), Color(0.15, 0.2, 0.35)]
+# offsets of each colour group in palette()
+const PAL_SKIN := 0
+const PAL_HAIR := 6
+const PAL_CLOTH := 13
+const PAL_SHOE := 32
 
 static var _meshes := {}
 static var _skin: Skin
@@ -61,14 +67,69 @@ static func random_look(seed: int) -> Dictionary:
 	lk["top"] = [Top.TEE, Top.TEE, Top.LONG, Top.TANK, Top.JACKET][r.randi() % 5]
 	lk["bottom"] = (Bottom.SKIRT if r.randf() < 0.35 else [Bottom.PANTS, Bottom.SHORTS][r.randi() % 2]) if fem else ([Bottom.PANTS, Bottom.PANTS, Bottom.SHORTS][r.randi() % 3])
 	lk["hair"] = ([Hair.LONG, Hair.LONG, Hair.BUN, Hair.SHORT, Hair.CAP][r.randi() % 5]) if fem else ([Hair.SHORT, Hair.SHORT, Hair.BUZZ, Hair.BALD, Hair.CAP][r.randi() % 5])
-	lk["skin"] = SKIN_TONES[r.randi() % SKIN_TONES.size()]
-	lk["hair_col"] = HAIR_COLS[r.randi() % HAIR_COLS.size()]
-	lk["top_col"] = CLOTH_COLS[r.randi() % CLOTH_COLS.size()]
-	lk["bottom_col"] = DENIM[r.randi() % DENIM.size()] if r.randf() < 0.6 else CLOTH_COLS[r.randi() % CLOTH_COLS.size()]
-	lk["shoe_col"] = [Color(0.06, 0.06, 0.06), Color(0.9, 0.9, 0.9), Color(0.35, 0.22, 0.12), Color(0.15, 0.2, 0.35)][r.randi() % 4]
-	lk["accent_col"] = CLOTH_COLS[r.randi() % CLOTH_COLS.size()]
+	recolor(lk, r)
 	lk["face"] = (r.randi() % 8) * 2 + (1 if fem else 0)
 	return lk
+
+
+## Picks new colours for a look (keeps its cut). Stores both the colours and their indices in the
+## shared palette (crowd instances carry palette indices instead of colours).
+static func recolor(lk: Dictionary, r: RandomNumberGenerator) -> void:
+	var si := r.randi() % SKIN_TONES.size()
+	var hi := r.randi() % HAIR_COLS.size()
+	var ti := r.randi() % CLOTH_COLS.size()
+	var bi := (CLOTH_COLS.size() + r.randi() % DENIM.size()) if r.randf() < 0.6 else r.randi() % CLOTH_COLS.size()
+	var shi := r.randi() % SHOE_COLS.size()
+	var ai := r.randi() % CLOTH_COLS.size()
+	lk["skin_i"] = PAL_SKIN + si
+	lk["hair_i"] = PAL_HAIR + hi
+	lk["top_i"] = PAL_CLOTH + ti
+	lk["bottom_i"] = PAL_CLOTH + bi
+	lk["shoe_i"] = PAL_SHOE + shi
+	lk["accent_i"] = PAL_CLOTH + ai
+	var pal := palette()
+	lk["skin"] = pal[lk["skin_i"]]
+	lk["hair_col"] = pal[lk["hair_i"]]
+	lk["top_col"] = pal[lk["top_i"]]
+	lk["bottom_col"] = pal[lk["bottom_i"]]
+	lk["shoe_col"] = pal[lk["shoe_i"]]
+	lk["accent_col"] = pal[lk["accent_i"]]
+
+
+## Every colour a generated person can wear, in one list: skin tones, hair, cloth (+ denim), shoes.
+static func palette() -> PackedColorArray:
+	var pal := PackedColorArray()
+	pal.append_array(PackedColorArray(SKIN_TONES))
+	pal.append_array(PackedColorArray(HAIR_COLS))
+	pal.append_array(PackedColorArray(CLOTH_COLS))
+	pal.append_array(PackedColorArray(DENIM))
+	pal.append_array(PackedColorArray(SHOE_COLS))
+	return pal
+
+
+## Skin matrices (bone global pose x inverse bind) of an animation clip at time t.
+static func skin_matrices(anim: Animation, t: float) -> Array[Transform3D]:
+	var nb := BONES.size()
+	var skin_m: Array[Transform3D] = []
+	var glob: Array[Transform3D] = []
+	glob.resize(nb)
+	skin_m.resize(nb)
+	for i in nb:
+		var b: Array = BONES[i]
+		var parent: int = b[1]
+		var g: Vector3 = b[2]
+		var pos := g - ((BONES[parent][2] as Vector3) if parent >= 0 else Vector3.ZERO)
+		var rot := Quaternion.IDENTITY
+		var tr := anim.find_track(NodePath("Skeleton3D:" + String(b[0])), Animation.TYPE_ROTATION_3D)
+		if tr >= 0:
+			rot = anim.rotation_track_interpolate(tr, t)
+		var tp := anim.find_track(NodePath("Skeleton3D:" + String(b[0])), Animation.TYPE_POSITION_3D)
+		if tp >= 0:
+			pos = anim.position_track_interpolate(tp, t)
+		var local := Transform3D(Basis(rot), pos)
+		glob[i] = local if parent < 0 else glob[parent] * local
+		skin_m[i] = glob[i] * Transform3D(Basis.IDENTITY, -g)
+	return skin_m
 
 
 func setup(lk: Dictionary) -> void:
@@ -159,6 +220,75 @@ static func mesh_for(lk: Dictionary) -> ArrayMesh:
 	return m
 
 
+## Static (unskinned) copy of a look's mesh frozen in one frame of an animation clip. Seated NPC
+## drivers and riders use these: no skeleton or animation player, one cheap draw call each.
+static var _baked := {}
+
+static func baked(lk: Dictionary, clip: String, t := 0.0) -> ArrayMesh:
+	var key := "%d|%d|%d|%d|%d|%s" % [lk.get("build", 1), int(float(lk.get("shape", 0.0)) * 4.0 + 0.5), lk.get("top", 0), lk.get("bottom", 0), lk.get("hair", 2), clip]
+	_mutex.lock()
+	var m: ArrayMesh = _baked.get(key)
+	_mutex.unlock()
+	if m:
+		return m
+	var src := mesh_for(lk)
+	var arr: Array = src.get_meta("arr0") if src.has_meta("arr0") else src.surface_get_arrays(0)
+	var skin_m := skin_matrices(AnimLib.get_library().get_animation(clip), t)
+	var sv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var sn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var ov := PackedVector3Array()
+	var on := PackedVector3Array()
+	ov.resize(sv.size())
+	on.resize(sv.size())
+	for k in sv.size():
+		var p := Vector3.ZERO
+		var nr := Vector3.ZERO
+		for j in 4:
+			var w := weights[k * 4 + j]
+			if w <= 0.0:
+				continue
+			var xf := skin_m[bones[k * 4 + j]]
+			p += (xf * sv[k]) * w
+			nr += (xf.basis * sn[k]) * w
+		ov[k] = p
+		on[k] = nr.normalized()
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = ov
+	out[Mesh.ARRAY_NORMAL] = on
+	out[Mesh.ARRAY_TEX_UV] = arr[Mesh.ARRAY_TEX_UV]
+	out[Mesh.ARRAY_COLOR] = arr[Mesh.ARRAY_COLOR]
+	out[Mesh.ARRAY_INDEX] = arr[Mesh.ARRAY_INDEX]
+	m = ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	_mutex.lock()
+	if _baked.has(key):
+		m = _baked[key]
+	else:
+		_baked[key] = m
+	_mutex.unlock()
+	return m
+
+
+## Material shared by every character (skinned or baked).
+static func material() -> ShaderMaterial:
+	_init_shared()
+	return _mat
+
+
+## Applies a look's colours to any geometry instance using the character material.
+static func paint_instance(gi: GeometryInstance3D, lk: Dictionary) -> void:
+	gi.set_instance_shader_parameter("skin_col", lk.get("skin", SKIN_TONES[2]))
+	gi.set_instance_shader_parameter("top_col", lk.get("top_col", CLOTH_COLS[2]))
+	gi.set_instance_shader_parameter("bottom_col", lk.get("bottom_col", DENIM[0]))
+	gi.set_instance_shader_parameter("shoe_col", lk.get("shoe_col", Color(0.1, 0.1, 0.1)))
+	gi.set_instance_shader_parameter("hair_col", lk.get("hair_col", HAIR_COLS[1]))
+	gi.set_instance_shader_parameter("accent_col", lk.get("accent_col", CLOTH_COLS[3]))
+	gi.set_instance_shader_parameter("face_idx", float(lk.get("face", 0)))
+
+
 # ------------------------------------------------------------------ geometry
 class SkinMesh:
 	var v := PackedVector3Array()
@@ -208,6 +338,7 @@ class SkinMesh:
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		m.custom_aabb = AABB(Vector3(-0.8, -0.3, -0.8), Vector3(1.6, 2.4, 1.6))
+		m.set_meta("arr0", arr)
 		return m
 
 

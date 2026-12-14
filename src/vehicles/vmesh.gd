@@ -268,6 +268,8 @@ func commit(mesh: ArrayMesh, mat: Material = null, name := "") -> void:
 	arr[Mesh.ARRAY_INDEX] = idx
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var s := mesh.get_surface_count() - 1
+	# CPU copy for merging (reading arrays back from the RenderingServer blocks worker threads)
+	mesh.set_meta("arr%d" % s, arr)
 	if mat:
 		mesh.surface_set_material(s, mat)
 	if name != "":

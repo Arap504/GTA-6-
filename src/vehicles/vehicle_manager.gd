@@ -26,6 +26,17 @@ func spawn(id: String, pos: Vector3, yaw: float, paint := Color(-1, 0, 0), paint
 	return v
 
 
+## Spawn with a full transform (traffic promotion keeps pitch / exact placement).
+func spawn_xf(id: String, xf: Transform3D, paint := Color(-1, 0, 0), paint2 := Color(-1, 0, 0)) -> Vehicle:
+	var v := Vehicle.create(id, paint, paint2)
+	add_child(v)
+	v.global_transform = xf
+	v.reset_physics_interpolation()
+	list.append(v)
+	v.tree_exiting.connect(_on_gone.bind(v))
+	return v
+
+
 func _on_gone(v: Vehicle) -> void:
 	list.erase(v)
 

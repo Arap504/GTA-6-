@@ -241,7 +241,10 @@ func _process(delta: float) -> void:
 				prompt(txt)
 	lbl_fps.visible = Settings.show_fps
 	if lbl_fps.visible:
-		lbl_fps.text = "%d FPS  %.0f%%  %s" % [Engine.get_frames_per_second(), Settings.current_scale() * 100.0, Settings.PRESET_NAMES[Settings.preset]]
+		var dc := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		lbl_fps.text = "%d FPS  %.0f%%  %s\n%d draws  %dk tris" % [Engine.get_frames_per_second(), Settings.current_scale() * 100.0,
+			Settings.PRESET_NAMES[Settings.preset], dc, prims / 1000]
 	if _sub_t > 0.0:
 		_sub_t -= delta
 		if _sub_t <= 0.0:

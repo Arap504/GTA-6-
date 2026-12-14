@@ -39,6 +39,8 @@ class Model:
 	var mat_body: ShaderMaterial
 	var mat_glass: ShaderMaterial
 	var extra: Dictionary = {}            # bike / boat specific data
+	var proxy: ArrayMesh                  # body + closed doors + steering wheel in one mesh (traffic)
+	var proxy_w: ArrayMesh                # same with the wheels baked in (distant / parked traffic)
 
 
 static var _models := {}
@@ -64,6 +66,15 @@ static func get_model(id: String) -> Model:
 		_:
 			m = _Car.new(s).build()
 	_make_materials(m)
+	m.proxy = _make_proxy(m, false)
+	m.proxy_w = _make_proxy(m, true)
+	var meshes: Array[ArrayMesh] = [m.body, m.steer_mesh, m.wheel_mesh, m.wheel_mesh_rear]
+	for d: Dictionary in m.doors:
+		meshes.append(d["mesh"])
+	for am in meshes:
+		if am:
+			for k in am.get_surface_count():
+				am.remove_meta("arr%d" % k)
 	_mutex.lock()
 	if _models.has(id):
 		m = _models[id]
@@ -120,6 +131,67 @@ static func _make_materials(m: Model) -> void:
 			continue
 		for si in am.get_surface_count():
 			am.surface_set_material(si, m.mat_glass if am.surface_get_name(si) == "glass" else m.mat_body)
+
+
+## Single mesh for traffic cars that never open their doors: the body, every door in its closed
+## position and the steering wheel merged per material (2 surfaces: paint/trim, glass).
+static func _make_proxy(m: Model, wheels: bool) -> ArrayMesh:
+	var parts: Array = [[m.body, Transform3D.IDENTITY]]
+	for d: Dictionary in m.doors:
+		parts.append([d["mesh"], Transform3D.IDENTITY])
+	if m.steer_mesh:
+		parts.append([m.steer_mesh, m.steer_xf])
+	if wheels:
+		var flip := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))
+		for w: Dictionary in m.wheels:
+			var wm: ArrayMesh = m.wheel_mesh_rear if bool(w["rear"]) else m.wheel_mesh
+			if wm == null:
+				continue
+			parts.append([wm, Transform3D(flip if int(w["side"]) < 0 else Basis(), w["pos"])])
+	var out := ArrayMesh.new()
+	for want_glass: bool in [false, true]:
+		var v := PackedVector3Array()
+		var n := PackedVector3Array()
+		var uv := PackedVector2Array()
+		var uv2 := PackedVector2Array()
+		var idx := PackedInt32Array()
+		for pr: Array in parts:
+			var am: ArrayMesh = pr[0]
+			var xf: Transform3D = pr[1]
+			for si in am.get_surface_count():
+				if (am.surface_get_name(si) == "glass") != want_glass:
+					continue
+				var key := "arr%d" % si
+				var arr: Array = am.get_meta(key) if am.has_meta(key) else am.surface_get_arrays(si)
+				var base := v.size()
+				var sv: PackedVector3Array = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+				var sn: PackedVector3Array = (arr[Mesh.ARRAY_NORMAL] as PackedVector3Array).duplicate()
+				if xf != Transform3D.IDENTITY:
+					for k in sv.size():
+						sv[k] = xf * sv[k]
+						sn[k] = (xf.basis * sn[k]).normalized()
+				v.append_array(sv)
+				n.append_array(sn)
+				uv.append_array(arr[Mesh.ARRAY_TEX_UV])
+				uv2.append_array(arr[Mesh.ARRAY_TEX_UV2])
+				var si_idx: PackedInt32Array = (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).duplicate()
+				for k in si_idx.size():
+					si_idx[k] += base
+				idx.append_array(si_idx)
+		if idx.is_empty():
+			continue
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = v
+		a[Mesh.ARRAY_NORMAL] = n
+		a[Mesh.ARRAY_TEX_UV] = uv
+		a[Mesh.ARRAY_TEX_UV2] = uv2
+		a[Mesh.ARRAY_INDEX] = idx
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		var s := out.get_surface_count() - 1
+		out.surface_set_name(s, "glass" if want_glass else "body")
+		out.surface_set_material(s, m.mat_glass if want_glass else m.mat_body)
+	return out
 
 
 # ------------------------------------------------------------------ math helpers
