@@ -46,6 +46,7 @@ static var _mutex := Mutex.new()
 static var _shader: Shader
 static var _glass_shader: Shader
 static var _atlas: Texture2D
+static var _noise: Texture2D
 
 
 static func get_model(id: String) -> Model:
@@ -72,15 +73,36 @@ static func get_model(id: String) -> Model:
 	return m
 
 
-static func _make_materials(m: Model) -> void:
+## Loads the shared shaders / textures (main thread) so worker threads never race on them.
+static func _load_shared() -> void:
 	if _shader == null:
 		_shader = load("res://src/shaders/vehicle.gdshader")
 		_glass_shader = load("res://src/shaders/vehicle_glass.gdshader")
 		_atlas = load("res://assets/textures/vehicle.png")
+		_noise = load("res://assets/textures/noise.png")
+
+
+## Builds the given models on the worker pool (used behind the loading screen so the first
+## spawn of each vehicle never hitches). Returns the group task id (-1 when nothing to do).
+static func prewarm(ids: Array) -> int:
+	_load_shared()
+	var todo: Array[String] = []
+	_mutex.lock()
+	for id: String in ids:
+		if not _models.has(id) and not todo.has(id):
+			todo.append(id)
+	_mutex.unlock()
+	if todo.is_empty():
+		return -1
+	return WorkerThreadPool.add_group_task(func(i: int) -> void: get_model(todo[i]), todo.size(), -1, false, "vehicle models")
+
+
+static func _make_materials(m: Model) -> void:
+	_load_shared()
 	m.mat_body = ShaderMaterial.new()
 	m.mat_body.shader = _shader
 	m.mat_body.set_shader_parameter("atlas", _atlas)
-	m.mat_body.set_shader_parameter("noise_tex", load("res://assets/textures/noise.png"))
+	m.mat_body.set_shader_parameter("noise_tex", _noise)
 	m.mat_body.set_shader_parameter("interior_col", m.interior_col)
 	m.mat_body.set_shader_parameter("seat_col", m.seat_col)
 	m.mat_body.set_shader_parameter("rim_col", m.rim_col)

@@ -32,6 +32,7 @@ var _autoplay := -1.0
 var _auto_t := 0.0
 var _auto_shots := 0
 var _load_wait := 0
+var _veh_task := -1
 var _drive_test := false
 var _test_veh := ""
 var _test_log_t := 0.0
@@ -125,7 +126,12 @@ func _process(_delta: float) -> void:
 			_load_wait += 1
 			var prog := streamer.preload_progress(_spawn)
 			boot_progress = prog
-			if prog >= 1.0 and _load_wait > 3:
+			var veh_ok := _veh_task < 0 or WorkerThreadPool.is_group_task_completed(_veh_task)
+			if prog >= 1.0 and _load_wait > 3 and veh_ok:
+				if _veh_task >= 0:
+					WorkerThreadPool.wait_for_group_task_completion(_veh_task)
+					_veh_task = -1
+					printerr("vehicle models ready ms ", Time.get_ticks_msec() - _t0)
 				_place_player()
 				phase = Phase.PLAY
 				printerr("play ms ", Time.get_ticks_msec() - _t0)
@@ -144,7 +150,8 @@ func start_game() -> void:
 		add_child(player)
 		player.cam = cam
 		Game.player = player
-		cam.exclude = [player.get_rid()]
+		var exl: Array[RID] = [player.get_rid()]
+		cam.exclude = exl
 	player.visible = false
 	player.state = Player.St.SCRIPTED
 	if vehicles == null:
@@ -156,6 +163,8 @@ func start_game() -> void:
 		add_child(hud)
 	streamer.focus = _spawn
 	_load_wait = 0
+	# vehicle meshes are generated on the worker pool behind the loading screen
+	_veh_task = VehicleMesh.prewarm(Array(VehicleSpecs.ids()))
 	phase = Phase.LOADING
 
 

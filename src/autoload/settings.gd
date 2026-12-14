@@ -88,8 +88,9 @@ func q() -> Dictionary:
 func apply() -> void:
 	var vp := get_tree().root
 	_dyn_scale = render_scale
-	var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if (preset == Preset.LOW or compat) else Viewport.SCALING_3D_MODE_FSR
+	# FSR1 upscaling exists only on the Forward+ renderer; mobile / compatibility use bilinear
+	var fsr_ok := RenderingServer.get_current_rendering_method() == "forward_plus"
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if (fsr_ok and preset != Preset.LOW) else Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = render_scale
 	vp.fsr_sharpness = 0.35
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][int(q()["msaa"])]
