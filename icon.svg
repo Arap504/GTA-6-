@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b1035"/>
+      <stop offset="0.45" stop-color="#8a2a6a"/>
+      <stop offset="0.75" stop-color="#ff7a3d"/>
+      <stop offset="1" stop-color="#ffc46b"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a3d6e"/>
+      <stop offset="1" stop-color="#0b1430"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff3c4"/>
+      <stop offset="0.6" stop-color="#ffb347"/>
+      <stop offset="1" stop-color="#ff7a3d" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="r"><rect x="0" y="0" width="512" height="512" rx="96"/></clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <circle cx="300" cy="318" r="120" fill="url(#sun)"/>
+    <circle cx="300" cy="318" r="62" fill="#ffd27a"/>
+    <g fill="#140b24">
+      <rect x="40" y="210" width="38" height="140"/>
+      <rect x="84" y="170" width="30" height="180"/>
+      <rect x="120" y="236" width="44" height="114"/>
+      <rect x="170" y="128" width="34" height="222"/>
+      <polygon points="170,128 187,96 204,128"/>
+      <rect x="210" y="196" width="40" height="154"/>
+      <rect x="380" y="226" width="34" height="124"/>
+      <rect x="420" y="190" width="40" height="160"/>
+      <rect x="466" y="250" width="46" height="100"/>
+    </g>
+    <rect y="340" width="512" height="172" fill="url(#sea)"/>
+    <g fill="#ffcf7a" opacity="0.75">
+      <rect x="236" y="352" width="128" height="6" rx="3"/>
+      <rect x="252" y="370" width="96" height="5" rx="2.5"/>
+      <rect x="268" y="388" width="64" height="4" rx="2"/>
+      <rect x="282" y="404" width="36" height="3" rx="1.5"/>
+    </g>
+    <g fill="none" stroke="#0a0614" stroke-width="12" stroke-linecap="round">
+      <path d="M118 512 C 126 430 140 360 168 300"/>
+    </g>
+    <g fill="#0a0614">
+      <path d="M168 300 C 120 270 80 280 52 312 C 92 292 128 292 168 304 Z"/>
+      <path d="M168 300 C 140 250 100 236 66 244 C 108 256 140 274 166 306 Z"/>
+      <path d="M168 300 C 176 246 206 220 246 214 C 214 236 192 262 172 306 Z"/>
+      <path d="M168 300 C 214 280 254 290 278 318 C 240 302 206 300 170 306 Z"/>
+      <path d="M168 300 C 160 252 170 214 196 190 C 186 226 180 262 172 304 Z"/>
+    </g>
+  </g>
+</svg>

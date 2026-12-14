@@ -1,0 +1,13 @@
+# Godot cache / build output
+.godot/
+build/
+android/build/
+*.apk
+*.aab
+*.idsig
+# Signing material never goes into the repository
+*.keystore
+*.jks
+export_credentials.cfg
+# Python cache from tools
+__pycache__/

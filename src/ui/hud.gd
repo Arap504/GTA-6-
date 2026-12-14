@@ -1,0 +1,233 @@
+class_name Hud
+extends CanvasLayer
+## In-game HUD: clock & money, health/armour, wanted stars, notifications, interaction prompt,
+## subtitles / mission objective, FPS meter and the touch controls.
+
+var touch: TouchControls
+var root: Control
+var lbl_time: Label
+var lbl_cash: Label
+var lbl_bank: Label
+var lbl_fps: Label
+var lbl_prompt: Label
+var prompt_panel: PanelContainer
+var lbl_objective: Label
+var lbl_subtitle: Label
+var sub_panel: PanelContainer
+var bar_health: ProgressBar
+var bar_armor: ProgressBar
+var stars: HBoxContainer
+var toast_box: VBoxContainer
+var minimap_slot: Control
+var _sub_t := 0.0
+var _toasts: Array = []
+var _star_t := 0.0
+var _blink := 0.0
+
+
+func _ready() -> void:
+	layer = 10
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UiTheme.get_theme()
+	add_child(root)
+
+	touch = TouchControls.new()
+	root.add_child(touch)
+
+	# --- top right: clock, money
+	var tr := VBoxContainer.new()
+	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tr.position = Vector2(-330, 18)
+	tr.size = Vector2(310, 120)
+	tr.alignment = BoxContainer.ALIGNMENT_BEGIN
+	tr.add_theme_constant_override("separation", 0)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(tr)
+	lbl_time = UiTheme.label("09:00", 30, UiTheme.TEXT, UiTheme.font_title)
+	lbl_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_time.add_theme_constant_override("outline_size", 6)
+	lbl_time.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	tr.add_child(lbl_time)
+	lbl_cash = UiTheme.label("$0", 34, UiTheme.MONEY, UiTheme.font_title)
+	lbl_cash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_cash.add_theme_constant_override("outline_size", 7)
+	lbl_cash.add_theme_color_override("font_outline_color", Color(0, 0.08, 0.02, 0.75))
+	tr.add_child(lbl_cash)
+	lbl_bank = UiTheme.label("Bank $0", 18, UiTheme.TEXT_DIM, UiTheme.font_semi)
+	lbl_bank.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_bank.add_theme_constant_override("outline_size", 4)
+	lbl_bank.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	tr.add_child(lbl_bank)
+	stars = HBoxContainer.new()
+	stars.alignment = BoxContainer.ALIGNMENT_END
+	stars.add_theme_constant_override("separation", 4)
+	for i in 5:
+		var s := TextureRect.new()
+		s.texture = UiTheme.icon("star")
+		s.custom_minimum_size = Vector2(30, 30)
+		s.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		s.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		s.modulate = Color(1, 1, 1, 0.0)
+		stars.add_child(s)
+	tr.add_child(stars)
+
+	# --- top left: minimap slot + health/armour
+	minimap_slot = Control.new()
+	minimap_slot.position = Vector2(24, 22)
+	minimap_slot.size = Vector2(250, 250)
+	minimap_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(minimap_slot)
+	bar_health = _bar(Color(0.36, 0.86, 0.46))
+	bar_health.position = Vector2(24, 280)
+	root.add_child(bar_health)
+	bar_armor = _bar(Color(0.36, 0.7, 1.0))
+	bar_armor.position = Vector2(152, 280)
+	root.add_child(bar_armor)
+
+	lbl_fps = UiTheme.label("", 16, Color(1, 1, 1, 0.75), UiTheme.font_semi)
+	lbl_fps.position = Vector2(24, 300)
+	root.add_child(lbl_fps)
+
+	# --- interaction prompt (right side, above the buttons)
+	prompt_panel = PanelContainer.new()
+	prompt_panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.03, 0.04, 0.06, 0.72), 14, Color(1, 1, 1, 0.12)))
+	prompt_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	prompt_panel.position = Vector2(-560, 80)
+	prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl_prompt = UiTheme.label("", 22, UiTheme.TEXT, UiTheme.font_semi)
+	prompt_panel.add_child(lbl_prompt)
+	prompt_panel.visible = false
+	root.add_child(prompt_panel)
+
+	# --- objective (top centre) and subtitles (bottom centre)
+	lbl_objective = UiTheme.label("", 24, UiTheme.TEXT, UiTheme.font_semi)
+	lbl_objective.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	lbl_objective.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_objective.position = Vector2(-450, 22)
+	lbl_objective.size = Vector2(900, 40)
+	lbl_objective.add_theme_constant_override("outline_size", 7)
+	lbl_objective.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	root.add_child(lbl_objective)
+	sub_panel = PanelContainer.new()
+	sub_panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0, 0, 0, 0.55), 12))
+	sub_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	sub_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	sub_panel.position = Vector2(-520, -190)
+	sub_panel.custom_minimum_size = Vector2(1040, 0)
+	sub_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl_subtitle = UiTheme.label("", 24, UiTheme.TEXT, UiTheme.font_semi)
+	lbl_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub_panel.add_child(lbl_subtitle)
+	sub_panel.visible = false
+	root.add_child(sub_panel)
+
+	toast_box = VBoxContainer.new()
+	toast_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_box.position = Vector2(-260, 74)
+	toast_box.size = Vector2(520, 300)
+	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_box.add_theme_constant_override("separation", 8)
+	root.add_child(toast_box)
+
+	Game.money_changed.connect(_on_money)
+	Game.notify.connect(toast)
+	_on_money(Game.cash, Game.bank)
+
+
+func _bar(c: Color) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.size = Vector2(120, 8)
+	b.max_value = 100.0
+	b.value = 100.0
+	b.show_percentage = false
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.45)
+	bg.set_corner_radius_all(4)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = c
+	fg.set_corner_radius_all(4)
+	b.add_theme_stylebox_override("background", bg)
+	b.add_theme_stylebox_override("fill", fg)
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
+
+
+func _on_money(c: int, b: int) -> void:
+	lbl_cash.text = Game.money_str(c)
+	lbl_bank.text = "Bank " + Game.money_str(b)
+
+
+func toast(text: String, icon := "info") -> void:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.03, 0.04, 0.06, 0.82), 14, Color(1, 1, 1, 0.1)))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := HBoxContainer.new()
+	var ic := TextureRect.new()
+	ic.texture = UiTheme.icon(icon) if ResourceLoader.exists("res://assets/icons/%s.svg" % icon) else UiTheme.icon("info")
+	ic.custom_minimum_size = Vector2(26, 26)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.modulate = UiTheme.ACCENT
+	h.add_child(ic)
+	var l := UiTheme.label(text, 21, UiTheme.TEXT, UiTheme.font_semi)
+	h.add_child(l)
+	p.add_child(h)
+	toast_box.add_child(p)
+	p.modulate.a = 0.0
+	var tw := p.create_tween()
+	tw.tween_property(p, "modulate:a", 1.0, 0.25)
+	tw.tween_interval(3.2)
+	tw.tween_property(p, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(p.queue_free)
+	while toast_box.get_child_count() > 4:
+		toast_box.get_child(0).queue_free()
+		break
+
+
+func prompt(text: String) -> void:
+	prompt_panel.visible = text != ""
+	lbl_prompt.text = text
+
+
+func objective(text: String) -> void:
+	lbl_objective.text = text
+
+
+func subtitle(text: String, seconds := 4.0, speaker := "") -> void:
+	lbl_subtitle.text = (speaker + ":  " if speaker != "" else "") + text
+	sub_panel.visible = text != "" and Settings.subtitles
+	_sub_t = seconds
+
+
+func set_wanted(level: int, flashing := false) -> void:
+	for i in 5:
+		var s: TextureRect = stars.get_child(i)
+		if i < level:
+			s.modulate = Color(1.0, 0.85, 0.3, 1.0)
+		else:
+			s.modulate = Color(1, 1, 1, 0.18 if level > 0 else 0.0)
+	_star_t = 1.0 if flashing else 0.0
+
+
+func _process(delta: float) -> void:
+	if Game.wenv:
+		lbl_time.text = Game.wenv.time_string()
+	if Game.player:
+		bar_health.value = Game.player.health
+		bar_armor.value = Game.player.armor
+		bar_armor.visible = Game.player.armor > 0.0
+	lbl_fps.visible = Settings.show_fps
+	if lbl_fps.visible:
+		lbl_fps.text = "%d FPS  %.0f%%  %s" % [Engine.get_frames_per_second(), Settings.current_scale() * 100.0, Settings.PRESET_NAMES[Settings.preset]]
+	if _sub_t > 0.0:
+		_sub_t -= delta
+		if _sub_t <= 0.0:
+			sub_panel.visible = false
+	if _star_t > 0.0:
+		_blink += delta * 6.0
+		stars.modulate.a = 0.45 + 0.55 * absf(sin(_blink))
+	else:
+		stars.modulate.a = 1.0
