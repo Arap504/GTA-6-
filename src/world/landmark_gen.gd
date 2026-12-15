@@ -516,7 +516,7 @@ static func _airport(o: ChunkBuilder.Out, cb: ChunkBuilder) -> void:
 	var pm := o.g("props")
 	var z := 606.0
 	while z < 1300.0:
-		for lx: float in [1837.0, 1883.0]:
+		for lx: float in [1841.0, 1887.0]:
 			if o.has_p(Vector2(lx, z)):
 				PropGen.mat(pm, Color(1.0, 0.95, 0.75), 0.5, 0.0, 1.0)
 				pm.box(Vector3(lx, CityData.BASE_H + 0.2, z), Vector3(0.35, 0.4, 0.35))

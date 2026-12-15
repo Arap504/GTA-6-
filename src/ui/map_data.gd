@@ -278,8 +278,8 @@ class _Painter:
 		# harbour apron, boardwalk, airport
 		_rect(city.urban_x1, city.urban_z0, CityData.QUAY_X, 640.0, C_PLAZA.darkened(0.1))
 		_rect(-1200.0, city.urban_z1, 1120.0, city.urban_z1 + 8.0, Color(0.36, 0.3, 0.22))
-		_rect(1712.0, 800.0, 1836.0, 960.0, C_PLAZA)
-		_rect(1836.0, 600.0, 1884.0, 1304.0, Color(0.23, 0.235, 0.25))
+		_rect(1712.0, 800.0, 1840.0, 960.0, C_PLAZA)
+		_rect(1840.0, 600.0, 1888.0, 1304.0, Color(0.23, 0.235, 0.25))
 		for k in 22:
 			var z := 620.0 + k * 31.0
 			_rect(1859.0, z, 1861.0, z + 16.0, Color(0.85, 0.85, 0.85))

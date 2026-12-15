@@ -156,6 +156,24 @@ func _run(st: String) -> void:
 			Controls.release(arg)
 		"wait":
 			pass
+		"doors":
+			# opens every door of the nearest vehicle and orbits the camera around it
+			var v: Vehicle = null
+			var vd := 1e9
+			for c: Vehicle in Game.vehicles.near(Game.player.global_position, 40.0):
+				var dd := c.global_position.distance_to(Game.player.global_position)
+				if dd < vd and c.door_goal.size() > 0:
+					vd = dd
+					v = c
+			if v != null:
+				for k in v.door_goal.size():
+					v.set_door(k, true)
+				main.cam.orbit_center = v.global_position
+				main.cam.orbit_radius = 6.5
+				main.cam.orbit_height = 2.6
+				main.cam.orbit_look_h = 0.6
+				main.cam.mode = CamRig.Mode.ORBIT
+				main.cam.yaw = v.global_rotation.y + float(arg) * 0.0174533
 		"lang":
 			Lang.set_language(arg)   # live switch, as the Settings row does (not saved)
 		"scroll":

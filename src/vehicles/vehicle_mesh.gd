@@ -619,7 +619,9 @@ class _Car:
 			var sd: int = doors_d[k][2]
 			var hinge := Vector3(half_w(d0) * sd, 0.0, zf + d0)
 			var ang := deg_to_rad(68.0 if not is_bus else 85.0)
-			m.doors.append({"mesh": dm, "hinge": hinge, "open": -ang * sd, "side": sd})
+			# forward is -Z and the hinge is the door's front edge: a positive turn about +Y swings the
+			# rear edge of a right-hand door (+X) outwards, so the angle takes the side's sign
+			m.doors.append({"mesh": dm, "hinge": hinge, "open": ang * sd, "side": sd})
 		m.length = L_full
 		m.half_ext = Vector3(hw + flare, float(s["H"]) * 0.5, L_full * 0.5)
 		return m

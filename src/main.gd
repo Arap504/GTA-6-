@@ -65,6 +65,7 @@ var _menu_test := ""
 var _continue := false
 var _test_veh := ""
 var _test_log_t := 0.0
+var _test_at := Vector3.INF
 
 
 func _ready() -> void:
@@ -107,6 +108,9 @@ func _ready() -> void:
 			_ui_steps = Array(a.substr(3).split(","))
 		elif a.begins_with("lang="):
 			Lang.set_language(a.substr(5))   # tests only: not saved to the settings file
+		elif a.begins_with("at="):
+			var v := a.substr(3).split(",")   # tests: spawn at x,z[,yaw degrees]
+			_test_at = Vector3(float(v[0]), float(v[2]) if v.size() > 2 else 0.0, float(v[1]))
 	Mats.init()
 	cam = CamRig.new()
 	add_child(cam)
@@ -287,6 +291,10 @@ func start_game() -> void:
 
 
 func _find_spawn() -> void:
+	if _test_at != Vector3.INF:
+		_spawn = Vector3(_test_at.x, city.height_at(_test_at.x, _test_at.z) + 1.0, _test_at.z)
+		_spawn_yaw = deg_to_rad(_test_at.y)
+		return
 	if SaveSys.pending.has("pos"):
 		_spawn = SaveSys.pending["pos"]
 		_spawn_yaw = float(SaveSys.pending.get("yaw", 0.0)) + PI

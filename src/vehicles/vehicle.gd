@@ -912,10 +912,10 @@ func _physics_process(dt: float) -> void:
 			_apply_impact(imp[0], imp[1], imp[2], imp[3])
 	if driver != null and sleeping:
 		sleeping = false
+	_update_doors(dt)   # also while parked and asleep, so a closing door never freezes half open
 	if sleeping or freeze:
 		return
 	_update_wheels(dt)
-	_update_doors(dt)
 	if steer_mi:
 		steer_mi.transform = model.steer_xf * Transform3D(Basis(model.steer_axis, -steer_angle * model.steer_ratio), Vector3.ZERO)
 	if kind == BIKE:

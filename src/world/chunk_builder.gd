@@ -110,13 +110,17 @@ func _prep_areas() -> void:
 	# beach boardwalk
 	paved.append([Rect2(-1200.0, uz1, 2320.0, 8.0), GL.WOOD, CityData.BASE_H + CityData.CURB, "boardwalk"])
 	skip_rects.append(Rect2(-1200.0, uz1, 2320.0, 8.0))
-	# airport: runway, apron, terminal parking
-	paved.append([Rect2(1836.0, 600.0, 48.0, 704.0), -1, CityData.BASE_H, "runway"])
-	skip_rects.append(Rect2(1836.0, 600.0, 48.0, 704.0))
-	paved.append([Rect2(1712.0, 800.0, 124.0, 160.0), GL.CONCRETE, CityData.BASE_H, "apron_air"])
-	skip_rects.append(Rect2(1712.0, 800.0, 124.0, 160.0))
+	# airport: runway, apron, terminal parking (every skip rect lies on the 8 m terrain grid:
+	# a cell is either drawn whole or left to the paved surface, so no strip is left bare)
+	paved.append([Rect2(1840.0, 600.0, 48.0, 704.0), -1, CityData.BASE_H, "runway"])
+	skip_rects.append(Rect2(1840.0, 600.0, 48.0, 704.0))
+	paved.append([Rect2(1712.0, 800.0, 128.0, 160.0), GL.CONCRETE, CityData.BASE_H, "apron_air"])
+	skip_rects.append(Rect2(1712.0, 800.0, 128.0, 160.0))
 	paved.append([Rect2(1568.0, 816.0, 40.0, 128.0), -2, CityData.BASE_H, "parking"])
 	skip_rects.append(Rect2(1568.0, 816.0, 40.0, 128.0))
+	for r in skip_rects:
+		assert(align_down(r.position.x) == r.position.x and align_down(r.position.y) == r.position.y
+			and align_down(r.end.x) == r.end.x and align_down(r.end.y) == r.end.y, "skip rect off the terrain grid: %s" % r)
 
 	# outer sidewalks ("verges") around the street grid, with gaps for roads leaving the grid
 	var ns := city.streets.size()
