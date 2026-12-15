@@ -7,6 +7,7 @@ extends RefCounted
 static var _dot: Texture2D
 static var _smoke_draw: QuadMesh
 static var _fire_draw: QuadMesh
+static var _spray_draw: QuadMesh
 
 
 static func dot_texture() -> Texture2D:
@@ -88,6 +89,39 @@ static func smoke(amount := 12, dark := 0.4, size := 1.0) -> GPUParticles3D:
 	pm.color_ramp = _ramp([Color(c, c, c, 0.0), Color(c, c, c, 0.5), Color(c * 1.1, c * 1.1, c * 1.1, 0.0)], [0.0, 0.15, 1.0])
 	p.process_material = pm
 	p.draw_pass_1 = _smoke_draw
+	return p
+
+
+## Spray thrown up behind the tyres on a wet road: short-lived mist that hangs in the air and is
+## left behind by the car. `half_w` spans the emitting width (both rear wheels). Unshaded: the
+## owner tints it with the rain light (ParticleProcessMaterial.color), like the rain itself.
+static func spray(amount: int, half_w: float) -> GPUParticles3D:
+	if _spray_draw == null:
+		_spray_draw = _quad(false)
+		(_spray_draw.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = 1.0
+	p.local_coords = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-half_w - 3.0, -1.0, -3.0), Vector3(half_w * 2.0 + 6.0, 5.0, 28.0))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 0.4, 1)       # backwards (vehicles face -z) and up
+	pm.spread = 22.0
+	pm.initial_velocity_min = 2.5
+	pm.initial_velocity_max = 5.0
+	pm.inherit_velocity_ratio = 0.35
+	pm.gravity = Vector3(0, -1.5, 0)
+	pm.damping_min = 2.5
+	pm.damping_max = 4.0
+	pm.scale_min = 0.6
+	pm.scale_max = 1.1
+	pm.scale_curve = _grow(0.45, 2.8)
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(half_w, 0.05, 0.15)
+	pm.color_ramp = _ramp([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.42), Color(1, 1, 1, 0.0)], [0.0, 0.1, 1.0])
+	p.process_material = pm
+	p.draw_pass_1 = _spray_draw
 	return p
 
 

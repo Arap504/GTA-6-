@@ -43,6 +43,17 @@ func build() -> void:
 		Settings.show_fps = on
 		_save()
 	_toggle("Show FPS", Settings.show_fps, _sfps)
+	_section("World")
+	var _wm := func(v: int) -> void:
+		Settings.weather_mode = v
+		Settings.save_settings()
+		if Game.wenv != null:
+			Game.wenv.apply_weather_mode(v)
+	_choice("Weather", ["Dynamic", "Clear skies", "Cloudy", "Rain", "Storm", "Fog"], Settings.weather_mode, _wm)
+	var _ld := func(on: bool) -> void:
+		Settings.lens_drops = on
+		_save()
+	_toggle("Raindrops on the camera", Settings.lens_drops, _ld)
 	_section("Display")
 	var _hs := func(v: float) -> void:
 		Settings.hud_scale = v
@@ -137,11 +148,11 @@ func _choice(t: String, opts: Array, cur: int, cb: Callable) -> void:
 	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
 	v.add_child(UiTheme.label(t, 18, UiTheme.TEXT, UiTheme.font_semi))
-	# four options do not fit side by side on the phone: two rows of two
+	# four options do not fit side by side on the phone (two per row), six not even in the menus
 	var h: Container
-	if narrow and opts.size() > 3:
+	if opts.size() > 4 or (narrow and opts.size() > 3):
 		var g := GridContainer.new()
-		g.columns = 2
+		g.columns = 2 if narrow else 3
 		g.add_theme_constant_override("h_separation", 6)
 		g.add_theme_constant_override("v_separation", 6)
 		h = g

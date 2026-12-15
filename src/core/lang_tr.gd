@@ -602,4 +602,8 @@ const STRINGS := {
 	"Health +50": "Sağlık +50",
 	"Health +55": "Sağlık +55",
 	"Health +60": "Sağlık +60",
+	"World": "Dünya",
+	"Weather": "Hava durumu",
+	"Dynamic": "Değişken",
+	"Raindrops on the camera": "Kamerada yağmur damlaları",
 }

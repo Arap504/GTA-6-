@@ -36,6 +36,7 @@ var night := 0.0
 var sun_vec := Vector3.UP
 var camera: Camera3D
 var sheltered := false        # camera under a roof / in a tunnel: hide rain
+var rain_lit := Color(0.64, 0.68, 0.74)   # light on rain, spray and lens drops
 var indoor := false           # inside an interior: no sun, sky light, fog or rain
 var quality := 1
 
@@ -46,12 +47,16 @@ var sky_mat: ShaderMaterial
 var water: MeshInstance3D
 var water_mat: ShaderMaterial
 var rain_fx: RainFx
+var lens: LensDrops
 var bolt: LightningFx
 var city: CityData
 var _next_weather_h := 3.0
 var _bolt_t := 6.0
 var _env_t := 0.0
 var _last_hour := -1
+var _lens_cp := Vector3.INF
+var _lens_speed := 0.0
+var _quick_t := 0.0           # > 0: a weather picked in the settings eases in within seconds
 var _rng := RandomNumberGenerator.new()
 
 
@@ -109,6 +114,8 @@ func setup(p_city: CityData) -> void:
 	rain_fx.setup(_make_heights(city))
 	bolt = LightningFx.new()
 	add_child(bolt)
+	lens = LensDrops.new()
+	add_child(lens)
 	_apply(true)
 
 
@@ -215,6 +222,21 @@ func set_weather(w: int, instant := false) -> void:
 	_apply(true)
 
 
+## Weather chosen in the settings: 0 = dynamic (changes every few hours), else Weather + 1, held.
+## `instant` jumps straight to it (game start); otherwise it rolls in over a few seconds.
+func apply_weather_mode(mode: int, instant := false) -> void:
+	weather_locked = mode > 0
+	if mode <= 0:
+		return
+	if instant:
+		set_weather(mode - 1, true)
+		return
+	_quick_t = 14.0
+	if weather != mode - 1:
+		weather = mode - 1
+		weather_changed.emit(weather)
+
+
 func time_string() -> String:
 	var h := int(hours)
 	var m := int((hours - h) * 60.0)
@@ -237,19 +259,23 @@ func _process(delta: float) -> void:
 				_next_weather_h -= 1.0
 				if _next_weather_h <= 0.0:
 					_pick_weather()
-	# weather easing (real time, ~40 s transitions)
+	# weather easing (real time, ~40 s transitions; a few seconds after a pick in the settings)
 	var t: Array = TARGETS[weather]
-	var k := minf(1.0, delta * 0.025)
+	var quick := 1.0
+	if _quick_t > 0.0:
+		_quick_t -= delta
+		quick = 6.0
+	var k := minf(1.0, delta * 0.025 * quick)
 	cover = lerpf(cover, t[0], k)
 	dark = lerpf(dark, t[1], k)
-	rain = lerpf(rain, t[2], minf(1.0, delta * 0.05))
+	rain = lerpf(rain, t[2], minf(1.0, delta * 0.05 * quick))
 	fog = lerpf(fog, t[3], k)
 	wind_strength = lerpf(wind_strength, t[4], k)
 	deck = lerpf(deck, t[5], k)
 	if rain > 0.05:
-		wet = minf(1.0, wet + delta * 0.03 * rain)
+		wet = minf(1.0, wet + delta * 0.03 * rain * quick)
 	else:
-		wet = maxf(0.0, wet - delta * (0.004 + 0.006 * (1.0 - night)))
+		wet = maxf(0.0, wet - delta * (0.004 + 0.006 * (1.0 - night)) * quick)
 	# lightning: a visible bolt, the flash on sky and ground, thunder after distance / 343 s
 	if weather == Weather.STORM and rain > 0.6:
 		_bolt_t -= delta
@@ -264,13 +290,15 @@ func _process(delta: float) -> void:
 		# under the terrain surface (tunnels) or inside: no rain
 		sheltered = city != null and city.height_at(cp.x, cp.z) > cp.y + 1.5
 		rain_fx.visible = rain > 0.02 and not sheltered and not indoor and cp.y > -1.0
+		var rig: CamRig = Game.main.get("cam") if Game.main else null
+		var lit := Color(0.2, 0.22, 0.27).lerp(Color(0.64, 0.68, 0.74), 1.0 - night)
+		lit = lit * (1.0 - dark * 0.25) + Color(0.8, 0.85, 1.0) * flash * 1.6
+		rain_lit = lit
 		if rain_fx.visible:
 			var wd := Vector3(1.0, 0.0, 0.35).normalized() * (0.5 + wind_strength * 4.5)
-			var lit := Color(0.2, 0.22, 0.27).lerp(Color(0.64, 0.68, 0.74), 1.0 - night)
-			lit = lit * (1.0 - dark * 0.25) + Color(0.8, 0.85, 1.0) * flash * 1.6
-			var rig: CamRig = Game.main.get("cam") if Game.main else null
 			var cockpit := rig != null and rig.mode == CamRig.Mode.COCKPIT
 			rain_fx.update(camera, rain, wd, lit, cockpit, delta)
+		_update_lens(cp, rig, lit, delta)
 		var pv: Node = Game.player.get("vehicle") if Game.player else null
 		var in_car := pv is Vehicle and (pv as Vehicle).kind != VehicleSpecs.Body.BIKE and (pv as Vehicle).kind != VehicleSpecs.Body.BOAT
 		Audio.weather(rain, wind_strength, 1.0 if indoor else (0.6 if sheltered else 0.0), in_car, delta)
@@ -278,6 +306,23 @@ func _process(delta: float) -> void:
 	if _env_t <= 0.0 or flash > 0.0:
 		_env_t = 0.1
 		_apply(false)
+
+
+## Raindrops on the lens: third-person cameras out in the rain only (the cockpit has its windshield).
+func _update_lens(cp: Vector3, rig: CamRig, lit: Color, delta: float) -> void:
+	if indoor:
+		lens.clear()
+		return
+	var sp := 0.0 if _lens_cp == Vector3.INF else minf((cp - _lens_cp).length() / maxf(delta, 0.001), 60.0)
+	_lens_cp = cp
+	_lens_speed = lerpf(_lens_speed, sp, minf(1.0, delta * 4.0))
+	var r := 0.0
+	if rain_fx.visible and Settings.lens_drops and rig != null and rig.mode in [CamRig.Mode.FOOT, CamRig.Mode.VEHICLE, CamRig.Mode.VEHICLE_FAR, CamRig.Mode.CINEMATIC]:
+		r = rain
+	var fwd := -camera.global_basis.z
+	# looking up into the rain catches more drops, looking down hardly any
+	var exposure := clampf(0.75 + fwd.y * 1.3, 0.2, 1.4) + minf(_lens_speed / 30.0, 0.6)
+	lens.update(delta, r, exposure, _lens_speed, lit)
 
 
 ## A lightning strike `d` metres from the camera.

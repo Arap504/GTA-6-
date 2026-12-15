@@ -145,6 +145,7 @@ var _misc_v := Vector4(-1, -1, -1, -1)
 var _wipe := Vector4(1000.0, 0.0, 1.0, 0.0)
 var _smoke: GPUParticles3D
 var _fire: GPUParticles3D
+var _spray: GPUParticles3D
 var _head: SpotLight3D
 var _wet_mi: MeshInstance3D
 var _flip_t := 0.0
@@ -958,6 +959,7 @@ func _physics_process(dt: float) -> void:
 	_damage_fx(dt)
 	_push_state(false)
 	_update_wipers(dt)
+	_update_spray()
 	_update_headlight()
 	_rest_logic(dt)
 
@@ -1082,6 +1084,42 @@ func _update_wipers(dt: float) -> void:
 		elif _wipe.x > 600.0:
 			_wipe.x = fmod(_wipe.x, _wipe.y) + _wipe.y * 20.0
 	body_mi.set_instance_shader_parameter("wiper", _wipe)
+
+
+## Mist thrown up by the rear tyres on a wet road (the player's vehicle only: it is the one the
+## camera follows). More of it the faster and wetter.
+func _update_spray() -> void:
+	var want := 0.0
+	var wenv := Game.wenv
+	if is_player and kind != BOAT and not wrecked and fwd_speed > 5.0 and wenv != null and not wenv.indoor and not wenv.sheltered:
+		var wet: float = wenv.wet
+		if wet > 0.3:
+			for w in wheels:
+				if w.rear and w.grounded:
+					want = clampf((fwd_speed - 5.0) / 15.0, 0.0, 1.0) * smoothstep(0.3, 0.8, wet)
+					break
+	if want < 0.02:
+		if _spray != null and _spray.emitting:
+			_spray.emitting = false
+		return
+	if _spray == null:
+		var hw := 0.1
+		var at := Vector3.ZERO
+		var n := 0
+		for w in wheels:
+			if w.rear:
+				hw = maxf(hw, absf(w.pos.x) + 0.1)
+				at += Vector3(0.0, w.pos.y - w.r + 0.18, w.pos.z + w.r * 0.8)
+				n += 1
+		if n == 0:
+			return
+		_spray = Fx.spray(20 if Settings.preset == 0 else 32, hw)
+		_spray.position = at / n
+		visual.add_child(_spray)
+	_spray.amount_ratio = want
+	var lit: Color = wenv.rain_lit
+	(_spray.process_material as ParticleProcessMaterial).color = Color(lit.r * 1.15, lit.g * 1.15, lit.b * 1.15)
+	_spray.emitting = true
 
 
 func _update_headlight() -> void:

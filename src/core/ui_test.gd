@@ -4,6 +4,7 @@ extends Node
 ## every ~1.6 s, with a screenshot before each next step. Steps:
 ##   phone:<app>  map  mapzoom:<z>  mapcat:<cat>  mapsel:<cat>  maproute  map3d  mappan:<dx>:<dy>
 ##   gps:<cat>    photo  shoot  filter  close  edit  wait  taxi:<cat>  deliver  scroll:<px>  lang:<code>
+##   weather:<settings mode 0..5>
 
 var steps: Array = []
 var out_dir := "user://shots"
@@ -176,6 +177,10 @@ func _run(st: String) -> void:
 				main.cam.yaw = v.global_rotation.y + float(arg) * 0.0174533
 		"lang":
 			Lang.set_language(arg)   # live switch, as the Settings row does (not saved)
+		"weather":
+			# as the Settings weather row does, without saving
+			Settings.weather_mode = int(arg)
+			Game.wenv.apply_weather_mode(int(arg))
 		"scroll":
 			# scrolls every visible scroll list (phone apps, menus) to the given offset
 			for sc: Node in get_tree().root.find_children("*", "ScrollContainer", true, false):

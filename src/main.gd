@@ -352,6 +352,8 @@ func _place_player() -> void:
 		Game.add_message("ines", "Welcome home, mijo. The keys are under the mat and there's food in the fridge. Call me when you've settled in.")
 	if _autoplay >= 0.0 or _test_veh != "":
 		_spawn_demo_vehicles()
+	if Settings.weather_mode > 0:
+		wenv.apply_weather_mode(Settings.weather_mode, true)
 	if has_meta("test_weather"):
 		wenv.set_weather(int(get_meta("test_weather")), true)
 		wenv.weather_locked = true
