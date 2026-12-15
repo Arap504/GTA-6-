@@ -12,6 +12,10 @@ const CLIP_NAMES := ["idle", "walk", "walk_phone", "jog", "run", "sit", "phone_t
 const CLIP_FRAMES := [24, 20, 20, 16, 14, 12, 18, 12, 32, 16, 10, 8, 2, 16, 12, 8]
 const PROP_PHONE := 1
 const PROP_BAG := 2
+const PROP_UMBRELLA := 4
+# Umbrella shaft in the bind pose: the hand-up clips (walk_phone, phone_text) turn this almost
+# straight up (5-7 degrees back), so the canopy sits level over the head.
+const UMB_DIR := Vector3(0.079, -0.267, -0.96)
 const MESH_AABB := AABB(Vector3(-1.1, -0.2, -1.3), Vector3(2.2, 2.3, 2.6))
 
 static var row0 := PackedInt32Array()
@@ -183,6 +187,8 @@ static func mesh_for(lk: Dictionary) -> ArrayMesh:
 	var hl: Vector3 = CharModel.BONES[CharModel.B.HAND_L][2]
 	_box(v, n, uv, cu, idx, hl + Vector3(-0.03, -0.34, 0.0), Vector3(0.055, 0.16, 0.15), CharModel.B.HAND_L, 6, PROP_BAG, false)
 	_box(v, n, uv, cu, idx, hl + Vector3(-0.025, -0.15, 0.0), Vector3(0.006, 0.035, 0.07), CharModel.B.HAND_L, 6, PROP_BAG, false)
+	# umbrella in the right hand
+	_umbrella(v, n, uv, cu, idx, hr + Vector3(-0.012, -0.08, -0.02))
 	var out := []
 	out.resize(Mesh.ARRAY_MAX)
 	out[Mesh.ARRAY_VERTEX] = v
@@ -200,6 +206,58 @@ static func mesh_for(lk: Dictionary) -> ArrayMesh:
 		_meshes[key] = m
 	_mutex.unlock()
 	return m
+
+
+## Open umbrella held at `grip` (right hand, bind pose): a black shaft and an eight-rib canopy
+## (slot 10, both sides) whose cloth sags a little between the ribs.
+static func _umbrella(v: PackedVector3Array, n: PackedVector3Array, uv: PackedVector2Array, cu: PackedFloat32Array,
+		idx: PackedInt32Array, grip: Vector3) -> void:
+	var d := UMB_DIR.normalized()
+	var e1 := d.cross(Vector3.UP).normalized()
+	var e2 := d.cross(e1)
+	var code_shaft := 8.0 + 16.0 * PROP_UMBRELLA
+	var code_cloth := 10.0 + 16.0 * PROP_UMBRELLA
+	var hb := float(CharModel.B.HAND_R)
+	var tri := func(a: Vector3, b: Vector3, c: Vector3, nrm: Vector3, code: float) -> void:
+		var base := v.size()
+		for p: Vector3 in [a, b, c]:
+			v.append(p)
+			n.append(nrm)
+			uv.append(Vector2.ZERO)
+			cu.append_array(PackedFloat32Array([hb, hb, 1.0, code]))
+		if (c - a).cross(b - a).dot(nrm) >= 0.0:
+			idx.append_array(PackedInt32Array([base, base + 1, base + 2]))
+		else:
+			idx.append_array(PackedInt32Array([base, base + 2, base + 1]))
+	# shaft: a thin square tube from just below the fist to the canopy's top
+	var s0 := grip - d * 0.06
+	var s1 := grip + d * 0.84
+	var w := 0.009
+	for k in 4:
+		var a0 := TAU * k / 4.0
+		var a1 := TAU * (k + 1) / 4.0
+		var o0 := (e1 * cos(a0) + e2 * sin(a0)) * w
+		var o1 := (e1 * cos(a1) + e2 * sin(a1)) * w
+		var nrm := (o0 + o1).normalized()
+		tri.call(s0 + o0, s0 + o1, s1 + o1, nrm, code_shaft)
+		tri.call(s0 + o0, s1 + o1, s1 + o0, nrm, code_shaft)
+	# canopy
+	var apex := grip + d * 0.82
+	var ring: Array[Vector3] = []
+	for k in 16:
+		var a := TAU * k / 16.0
+		var rib := k % 2 == 0
+		var r := 0.5 if rib else 0.46
+		var h := 0.64 if rib else 0.66
+		ring.append(grip + d * h + (e1 * cos(a) + e2 * sin(a)) * r)
+	for k in 16:
+		var p0 := ring[k]
+		var p1 := ring[(k + 1) % 16]
+		var nrm := (p1 - apex).cross(p0 - apex).normalized()
+		if nrm.dot(d) < 0.0:
+			nrm = -nrm
+		tri.call(apex, p0, p1, nrm, code_cloth)
+		tri.call(apex, p0, p1, -nrm, code_cloth)
 
 
 ## Axis-aligned box (bind pose) rigidly attached to one bone. `screen`: the -Z face gets slot 9.

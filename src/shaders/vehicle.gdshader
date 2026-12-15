@@ -186,6 +186,9 @@ void fragment() {
 		rough = mix(rough, 0.85, dm);
 		cc *= 1.0 - dm;
 		rough = mix(rough, rough * 0.4, wetness * (1.0 - dm));
+		// soaked paint looks deeper and every outer surface gets a film of water
+		alb *= 1.0 - 0.1 * wetness * (1.0 - dm);
+		cc = max(cc, 0.6 * wetness * (1.0 - dm));
 	}
 	float br = v_misc.y;
 	if (br > 0.0) {

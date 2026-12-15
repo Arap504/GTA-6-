@@ -1,5 +1,5 @@
 // GPU-skinned pedestrians drawn with MultiMesh.
-// Mesh CUSTOM0 = (bone a, bone b, weight of a, slot + 16 * prop flag).
+// Mesh CUSTOM0 = (bone a, bone b, weight of a, slot + 16 * prop flag). Props: 1 phone, 2 bag, 4 umbrella.
 // INSTANCE_CUSTOM = (frame row A, frame row B, blend A->B, unused).
 // Instance colour (arrives multiplied into COLOR; the mesh has no vertex colours) = packed palette indices: r = skin + 40 hair, g = top + 40 bottom,
 // b = shoes + 40 accent, a = face + 16 * props carried.
@@ -76,6 +76,9 @@ void vertex() {
 		c = pal[pr / 40].rgb;
 	} else if (sl == 6) {
 		c = pal[pb / 40].rgb;
+	} else if (sl == 10) {
+		// umbrella cloth: mostly black, every third one in the person's accent colour
+		c = (int(face) % 3 == 0) ? pal[pb / 40].rgb * 0.85 : vec3(0.022, 0.022, 0.027);
 	} else if (sl >= 8) {
 		c = vec3(0.012);
 	}
@@ -114,6 +117,9 @@ void fragment() {
 			c = mix(c, f.rgb, f.a);
 			rough = mix(rough, 0.3, f.a * 0.5);
 		}
+	} else if (slot == 10) {
+		rough = 0.3;
+		spec = 0.5;
 	} else if (slot >= 8) {
 		rough = 0.2;
 		spec = 0.6;

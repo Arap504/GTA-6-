@@ -298,6 +298,7 @@ func _process(delta: float) -> void:
 			var wd := Vector3(1.0, 0.0, 0.35).normalized() * (0.5 + wind_strength * 4.5)
 			var cockpit := rig != null and rig.mode == CamRig.Mode.COCKPIT
 			rain_fx.update(camera, rain, wd, lit, cockpit, delta)
+			_update_beams()
 		_update_lens(cp, rig, lit, delta)
 		var pv: Node = Game.player.get("vehicle") if Game.player else null
 		var in_car := pv is Vehicle and (pv as Vehicle).kind != VehicleSpecs.Body.BIKE and (pv as Vehicle).kind != VehicleSpecs.Body.BOAT
@@ -306,6 +307,22 @@ func _process(delta: float) -> void:
 	if _env_t <= 0.0 or flash > 0.0:
 		_env_t = 0.1
 		_apply(false)
+
+
+## The player's headlights light up the raindrops in their beams (after dark and in storms).
+func _update_beams() -> void:
+	var v: Vehicle = null
+	if Game.player != null:
+		v = Game.player.get("vehicle") as Vehicle
+	var k := clampf(night * 1.2 + dark * 0.45, 0.0, 1.0)
+	if v == null or not is_instance_valid(v) or not v.headlights_on() or v.model.head_pos.is_empty() or k < 0.05:
+		rain_fx.set_beams(Vector3.ZERO, Vector3.ZERO, Vector3.FORWARD, 0.0, 0.95)
+		return
+	var hp := v.model.head_pos
+	var xf := v.visual.global_transform if v.visual else v.global_transform
+	var fwd := (-xf.basis.z - xf.basis.y * 0.035).normalized()
+	var high := v.high_beam_on()
+	rain_fx.set_beams(xf * hp[0], xf * hp[hp.size() - 1], fwd, k * (1.5 if high else 1.0), 0.955 if high else 0.97)
 
 
 ## Raindrops on the lens: third-person cameras out in the rain only (the cockpit has its windshield).

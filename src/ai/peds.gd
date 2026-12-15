@@ -33,6 +33,7 @@ class Ped:
 	var var_i := 0
 	var col := Color()
 	var props := 0
+	var umb_roll := 1.0          # below the rain's umbrella share: carries one in the rain
 	var hs := 1.0
 	var kind := 0
 	var pos := Vector3.ZERO
@@ -417,6 +418,9 @@ func _new_ped(look_i: int, src: Dictionary) -> Ped:
 			P.base_spd = _rng.randf_range(1.2, 1.45)
 	if _rain > 0.3 and P.kind != Kind.JOGGER:
 		P.base_spd *= 1.15
+	P.umb_roll = _rng.randf()
+	if P.kind != Kind.JOGGER and P.umb_roll < _umbrella_share():
+		P.props = (P.props & ~Crowd.PROP_PHONE) | Crowd.PROP_UMBRELLA
 	P.spd = P.base_spd
 	var colours: Dictionary
 	if src.is_empty():
@@ -433,6 +437,8 @@ func _new_ped(look_i: int, src: Dictionary) -> Ped:
 	P.next_look = _rng.randf_range(2.0, 6.0)
 	if P.kind == Kind.JOGGER:
 		P.loco = Crowd.C.JOG
+	elif P.props & Crowd.PROP_UMBRELLA:
+		P.loco = Crowd.C.WALK_PHONE
 	elif P.props & Crowd.PROP_PHONE and _rng.randf() < 0.35:
 		P.loco = Crowd.C.WALK_PHONE
 		P.spd *= 0.9
@@ -835,6 +841,7 @@ func _follow(P: Ped, sp: float) -> void:
 
 
 func _think_walk(P: Ped, dt: float) -> void:
+	_rain_gear(P)
 	if P.st == St.WALK and P.lcross != -1:
 		var rel := P.pos - P.la
 		var s := rel.x * P.ldir.x + rel.z * P.ldir.z
@@ -1286,6 +1293,8 @@ func _anim(P: Ped, dt: float) -> void:
 
 
 func _set_clip(P: Ped, c: int, fade: float) -> void:
+	if P.props & Crowd.PROP_UMBRELLA:
+		c = _umbrella_clip(P, c)
 	if P.clip == c:
 		return
 	P.prev_clip = P.clip
@@ -1297,6 +1306,53 @@ func _set_clip(P: Ped, c: int, fade: float) -> void:
 		P.fade_rate = 1.0 / fade
 	else:
 		P.fade = 1.0
+
+
+# ====================================================================== umbrellas
+## Share of people (not joggers) with an umbrella up: most in a downpour, a few in drizzle.
+func _umbrella_share() -> float:
+	if _rain > 0.3:
+		return 0.7
+	if _rain > 0.08:
+		return 0.3
+	return 0.0
+
+
+## Opens an umbrella when it starts to rain and puts it away when it stops (while walking; not
+## everyone at the same moment).
+func _rain_gear(P: Ped) -> void:
+	var has := P.props & Crowd.PROP_UMBRELLA != 0
+	var want := P.kind != Kind.JOGGER and P.umb_roll < _umbrella_share()
+	if want == has or P.st != St.WALK or _rng.randf() > 0.06:
+		return
+	if want:
+		P.props = (P.props & ~Crowd.PROP_PHONE) | Crowd.PROP_UMBRELLA
+		P.col.a = float(int(P.col.a) % 16 + 16 * P.props)
+		P.loco = Crowd.C.WALK_PHONE
+	else:
+		_drop_umbrella(P)
+	_set_clip(P, P.loco, 0.5)
+
+
+## Umbrella holders keep the umbrella hand up: walking and standing clips with the hand raised.
+## Anything else (running, sitting, cowering, falling) puts the umbrella away first.
+func _umbrella_clip(P: Ped, c: int) -> int:
+	match c:
+		Crowd.C.WALK, Crowd.C.JOG, Crowd.C.WALK_PHONE:
+			return Crowd.C.WALK_PHONE
+		Crowd.C.IDLE, Crowd.C.LEAN, Crowd.C.TALK, Crowd.C.WAVE, Crowd.C.PHONE_TALK, Crowd.C.PHONE_TEXT:
+			return Crowd.C.PHONE_TEXT
+	_drop_umbrella(P)
+	return c
+
+
+func _drop_umbrella(P: Ped) -> void:
+	if P.props & Crowd.PROP_UMBRELLA == 0:
+		return
+	P.props &= ~Crowd.PROP_UMBRELLA
+	P.col.a = float(int(P.col.a) % 16 + 16 * P.props)
+	if P.loco == Crowd.C.WALK_PHONE:
+		P.loco = Crowd.C.JOG if P.kind == Kind.JOGGER else Crowd.C.WALK
 
 
 # ====================================================================== collision capsules
@@ -1461,6 +1517,7 @@ func witness(at: Vector3, r: float) -> bool:
 		P.vel = Vector3.ZERO
 		var to := at - P.pos
 		P.yaw = atan2(-to.x, -to.z)
+		_drop_umbrella(P)
 		if P.props & Crowd.PROP_PHONE == 0:
 			P.props |= Crowd.PROP_PHONE
 			P.col.a = float(int(P.col.a) % 16 + 16 * P.props)

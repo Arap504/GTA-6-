@@ -1122,6 +1122,15 @@ func _update_spray() -> void:
 	_spray.emitting = true
 
 
+## Whether the headlights are on (dipped or high beam).
+func headlights_on() -> bool:
+	return _lights_v.x > 0.5 and not wrecked
+
+
+func high_beam_on() -> bool:
+	return _lights_v.x > 1.5
+
+
 func _update_headlight() -> void:
 	var want := is_player and _lights_v.x > 0.5 and Settings.preset >= 1
 	if want and _head == null:
