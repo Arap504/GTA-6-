@@ -29,6 +29,7 @@ var side_done: Array = []
 var relationships := {"dani": 50, "marco": 50, "lena": 50, "ines": 70}
 var contacts: Array = ["ines", "dani"]
 var messages: Array = []             # [{from, text, time, read}]
+var ledger: Array = []               # recent money movements, newest first: [{t, a, text, k}] (k: in / out / xfer)
 var stats := {"distance_walked": 0.0, "distance_driven": 0.0, "playtime": 0.0, "earned": 0, "spent": 0,
 	"wanted_max": 0, "photos": 0}
 var day := 1
@@ -53,10 +54,18 @@ func _process(delta: float) -> void:
 		stats["playtime"] = float(stats["playtime"]) + delta
 
 
+func _log(amount: int, text: String, kind: String) -> void:
+	var t := "Day %d %s" % [day, wenv.time_string() if wenv else ""]
+	ledger.push_front({"t": t, "a": amount, "text": text, "k": kind})
+	if ledger.size() > 40:
+		ledger.resize(40)
+
+
 func add_money(amount: int, reason := "") -> void:
 	cash += amount
 	if amount > 0:
 		stats["earned"] = int(stats["earned"]) + amount
+	_log(amount, reason if reason != "" else ("Cash received" if amount >= 0 else "Cash paid"), "in" if amount >= 0 else "out")
 	money_changed.emit(cash, bank)
 	if reason != "":
 		notify.emit(("+$%s  %s" if amount >= 0 else "-$%s  %s") % [_fmt(absi(amount)), reason], "banknote")
@@ -71,6 +80,7 @@ func spend(amount: int, reason := "") -> bool:
 	cash -= from_cash
 	bank -= amount - from_cash
 	stats["spent"] = int(stats["spent"]) + amount
+	_log(-amount, reason if reason != "" else "Purchase", "out")
 	money_changed.emit(cash, bank)
 	if reason != "":
 		notify.emit("-$%s  %s" % [_fmt(amount), reason], "credit-card")
@@ -82,8 +92,17 @@ func deposit(amount: int) -> bool:
 		return false
 	cash -= amount
 	bank += amount
+	_log(amount, "Cash deposit", "xfer")
 	money_changed.emit(cash, bank)
 	return true
+
+
+## Money paid straight into the bank account (business income, refunds).
+func bank_income(amount: int, text: String) -> void:
+	bank += amount
+	stats["earned"] = int(stats["earned"]) + amount
+	_log(amount, text, "in")
+	money_changed.emit(cash, bank)
 
 
 func withdraw(amount: int) -> bool:
@@ -91,6 +110,7 @@ func withdraw(amount: int) -> bool:
 		return false
 	bank -= amount
 	cash += amount
+	_log(-amount, "Cash withdrawal", "xfer")
 	money_changed.emit(cash, bank)
 	return true
 
@@ -142,7 +162,7 @@ func to_dict() -> Dictionary:
 		"properties": owned_properties.duplicate(), "clothes": owned_clothes.duplicate(), "home": home_property,
 		"story": story.duplicate(true), "missions": missions_done.duplicate(), "side": side_done.duplicate(),
 		"rel": relationships.duplicate(), "contacts": contacts.duplicate(), "messages": messages.duplicate(true),
-		"stats": stats.duplicate(), "day": day, "inventory": inventory.duplicate(),
+		"stats": stats.duplicate(), "day": day, "inventory": inventory.duplicate(), "ledger": ledger.duplicate(true),
 	}
 
 
@@ -163,6 +183,7 @@ func from_dict(d: Dictionary) -> void:
 	stats = d.get("stats", stats)
 	day = d.get("day", 1)
 	inventory = d.get("inventory", {})
+	ledger = d.get("ledger", [])
 	money_changed.emit(cash, bank)
 	state_loaded.emit()
 
@@ -183,4 +204,5 @@ func reset_new_game() -> void:
 	stats = {"distance_walked": 0.0, "distance_driven": 0.0, "playtime": 0.0, "earned": 0, "spent": 0, "wanted_max": 0, "photos": 0}
 	day = 1
 	inventory = {}
+	ledger = []
 	money_changed.emit(cash, bank)

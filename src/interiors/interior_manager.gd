@@ -889,8 +889,7 @@ func _rebuild() -> void:
 
 func _on_hour(h: int) -> void:
 	if h == 6 and Game.owns_property("prop_marina_cafe"):
-		Game.bank += 1500
-		Game.money_changed.emit(Game.cash, Game.bank)
+		Game.bank_income(1500, "Marina Café revenue")
 		Game.notify.emit("Marina Café earned $1,500 yesterday", "coffee")
 
 

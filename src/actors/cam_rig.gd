@@ -3,7 +3,7 @@ extends Node3D
 ## Third-person / vehicle / cockpit / cinematic camera with collision against the world.
 ## Touch drag (Controls.look) orbits; while moving the camera eases back behind the target.
 
-enum Mode { FOOT, VEHICLE, VEHICLE_FAR, COCKPIT, CINEMATIC, ORBIT }
+enum Mode { FOOT, VEHICLE, VEHICLE_FAR, COCKPIT, CINEMATIC, ORBIT, FREE }   # FREE: placed by the map / photo mode
 
 var camera: Camera3D
 var target: Node3D
@@ -83,6 +83,8 @@ func _process(dt: float) -> void:
 	if mode != Mode.FOOT and _hidden != null:
 		_hide_target(false)
 	match mode:
+		Mode.FREE:
+			return
 		Mode.CINEMATIC:
 			cine_t = minf(cine_t + dt, cine_len)
 			var k := smoothstep(0.0, 1.0, cine_t / cine_len)

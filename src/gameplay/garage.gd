@@ -120,12 +120,20 @@ func _process(dt: float) -> void:
 			continue
 		if Game.streamer and not Game.streamer.physics_ready_at(p):
 			continue
+		var yaw := float(rec.get("yaw", 0.0))
+		if not Game.vehicles.near(p, 3.6).is_empty():
+			# another car stands where this one was left: the nearest free kerb spot instead
+			var alt: Array = Game.main.curb_spots(p, 1, 7.2) if Game.main else []
+			if alt.is_empty():
+				continue
+			p = alt[0][0]
+			yaw = alt[0][1]
 		# put it back on the ground where it was left
 		var space := get_viewport().world_3d.direct_space_state
 		var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 6, 0), p - Vector3(0, 12, 0), 1)
 		var hit := space.intersect_ray(q)
 		if hit:
-			spawn(rec, hit["position"] + Vector3(0, 0.25, 0), float(rec.get("yaw", 0.0)))
+			spawn(rec, hit["position"] + Vector3(0, 0.25, 0), yaw)
 
 
 # ------------------------------------------------------------------ modifications

@@ -16,6 +16,10 @@ func _ready() -> void:
 
 
 func spawn(id: String, pos: Vector3, yaw: float, paint := Color(-1, 0, 0), paint2 := Color(-1, 0, 0)) -> Vehicle:
+	# ambient parked / rail cars standing where this one goes would end up underneath it
+	var tr := Game.traffic as Traffic
+	if tr != null:
+		tr.clear_area(pos, 4.2)
 	var v := Vehicle.create(id, paint, paint2)
 	add_child(v)
 	v.place(pos, yaw)

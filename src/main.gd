@@ -56,6 +56,10 @@ var _tt_log := 0.0
 var _drive_test := false
 var interiors: InteriorManager
 var garage: Garage
+var map: MapData
+var gps: Gps
+var services: Services
+var _ui_steps: Array = []
 var _interior_test := ""
 var _menu_test := ""
 var _continue := false
@@ -99,6 +103,8 @@ func _ready() -> void:
 			_continue = true
 		elif a.begins_with("cash="):
 			set_meta("test_cash", int(a.substr(5)))
+		elif a.begins_with("ui="):
+			_ui_steps = Array(a.substr(3).split(","))
 	Mats.init()
 	cam = CamRig.new()
 	add_child(cam)
@@ -146,6 +152,25 @@ func _process(_delta: float) -> void:
 					wenv.env.tonemap_mode = get_meta("tm")
 				_apply_quality()
 				streamer.build_far_async()
+				map = MapData.new()
+				map.name = "Map"
+				add_child(map)
+				map.build(city)
+				gps = Gps.new()
+				add_child(gps)
+				gps.setup(map)
+				services = Services.new()
+				add_child(services)
+				services.setup(self)
+				if _args_has("maptest"):
+					var _saved := func() -> void:
+						DirAccess.make_dir_recursive_absolute(_out_dir)
+						map.tex.get_image().save_png(_out_dir + "/map.png")
+						var longest := 0
+						for P in city.edge_pts:
+							longest = maxi(longest, P.size())
+						printerr("map saved, places ", map.places.size(), " buildings ", city.buildings.size(), " nodes ", city.node_pos.size(), " edges ", city.edge_pts.size(), " longest edge pts ", longest)
+					map.built.connect(_saved)
 				boot_text = "Building the skyline"
 				phase = Phase.FAR
 				printerr("city ready ms ", Time.get_ticks_msec() - _t0)
@@ -223,6 +248,15 @@ func start_game() -> void:
 	if hud == null:
 		hud = Hud.new()
 		add_child(hud)
+		if map.tex != null:
+			hud.setup_overlays(map, gps, services)
+		else:
+			map.built.connect(func() -> void: hud.setup_overlays(map, gps, services), CONNECT_ONE_SHOT)
+		if not _ui_steps.is_empty():
+			var ut := UiTest.new()
+			ut.steps = _ui_steps
+			ut.out_dir = _out_dir
+			add_child(ut)
 	streamer.focus = _spawn
 	_load_wait = 0
 	# vehicle meshes are generated on the worker pool behind the loading screen
@@ -298,6 +332,8 @@ func _place_player() -> void:
 		var sp := curb_spots(player.global_position, 3, 7.2)
 		if sp.size() > 2:
 			garage.add_vehicle("pico", Color(0.62, 0.63, 0.65), sp[2][0], sp[2][1])
+		Game.add_message("dani", "Heard you're back in Solmare! Drinks at the Marina Café this week? First round is on you.")
+		Game.add_message("ines", "Welcome home, mijo. The keys are under the mat and there's food in the fridge. Call me when you've settled in.")
 	if _autoplay >= 0.0 or _test_veh != "":
 		_spawn_demo_vehicles()
 
@@ -378,7 +414,7 @@ func curb_spots(p: Vector3, count: int, gap := 7.0) -> Array:
 	for i in pts2.size() - 1:
 		total += Vector2(pts2[i + 1].x - pts2[i].x, pts2[i + 1].z - pts2[i].z).length()
 	var off := CityStyle.road_half_width(cls2) - 1.2
-	for k in count * 3:
+	for k in count * 6 + 4:
 		if out.size() >= count:
 			break
 		var step := (k + 1) / 2
@@ -401,10 +437,18 @@ func curb_spots(p: Vector3, count: int, gap := 7.0) -> Array:
 				var sd := 1.0 if (p - c).dot(right) >= 0.0 else -1.0
 				var pos := c + right * off * sd
 				var f := dir * sd
-				out.append([pos, atan2(-f.x, -f.z)])
+				if not _spot_taken(pos):
+					out.append([pos, atan2(-f.x, -f.z)])
 				break
 			acc2 += sl
 	return out
+
+
+## A kerb spot already holds a car (a real vehicle, or a parked / passing traffic proxy).
+func _spot_taken(p: Vector3) -> bool:
+	if vehicles != null and not vehicles.near(p, 5.0).is_empty():
+		return true
+	return traffic != null and traffic.occupied(p, 4.6)
 
 
 ## Scripted input for automated play tests: walk, turn, sprint, jump; screenshots along the way.
@@ -423,6 +467,8 @@ func _auto_test(dt: float) -> void:
 		return
 	if _interior_test != "":
 		_auto_interior(dt)
+		return
+	if not _ui_steps.is_empty():
 		return
 	_auto_t += dt
 	var t := _auto_t

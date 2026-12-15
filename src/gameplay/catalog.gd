@@ -117,6 +117,16 @@ const UPGRADES := {
 }
 
 
+## Any shop or menu item by id ({} when unknown).
+static func find_item(id: String) -> Dictionary:
+	for lists: Dictionary in [SHOPS, FOOD]:
+		for k: String in lists:
+			for it: Dictionary in lists[k]:
+				if String(it["id"]) == id:
+					return it
+	return {}
+
+
 static func shop(id: String) -> Array:
 	return SHOPS.get(id, SHOPS["store"])
 

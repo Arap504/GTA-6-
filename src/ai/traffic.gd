@@ -434,6 +434,15 @@ func clear_area(p: Vector3, r: float) -> void:
 			_remove(A)
 
 
+## Whether a rail or parked car sits within r of p (kerb spots for owned / delivered cars).
+func occupied(p: Vector3, r: float) -> bool:
+	var r2 := r * r
+	for A in agents:
+		if not A.dead and A.mode != Mode.PHYS and Vector2(A.pos.x - p.x, A.pos.z - p.z).length_squared() < r2:
+			return true
+	return false
+
+
 func _detach_lanes(A: Agent) -> void:
 	if A.lane >= 0:
 		(occ[A.lane] as Array).erase(A)
@@ -1294,6 +1303,9 @@ func _try_park() -> bool:
 	if q.distance_to(_focus) < 14.0 or q.distance_to(_focus) > radius * 0.75:
 		return false
 	if not _first_fill and _in_view(q, 3.0) and q.distance_to(_focus) < 120.0:
+		return false
+	# never on top of a real vehicle: the player's own cars, ones they left at the kerb, police
+	if Game.vehicles != null and not (Game.vehicles as VehicleManager).near(q, 5.5).is_empty():
 		return false
 	var A := _new_agent(_pick_mix(PARK_MIX, _park_total))
 	A.mode = Mode.PARKED

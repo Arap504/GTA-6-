@@ -46,6 +46,7 @@ var widgets: Array[W] = []
 var editing := false
 var selected: W = null
 var opacity := 0.85
+var _drawn_key := ""
 var _stick_touch := -1
 var _stick_base := Vector2.ZERO
 var _stick_pos := Vector2.ZERO
@@ -55,7 +56,8 @@ var _edit_drag := Vector2.ZERO
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# already inside the sized HUD root: set the offsets too, or the rect keeps its zero size
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = load("res://assets/fonts/Rajdhani-Bold.ttf")
 	for d in DEFS:
@@ -243,7 +245,10 @@ func _apply_axis(w: W, on: bool) -> void:
 
 
 func _process(delta: float) -> void:
-	var dirty := false
+	# context switches (on foot / driving / menus) change which buttons exist
+	var key := "%s|%d|%s" % [Controls.context, Settings.steering_mode, Controls.using_touch]
+	var dirty := key != _drawn_key
+	_drawn_key = key
 	for w in widgets:
 		if w.flash > 0.0:
 			w.flash = maxf(0.0, w.flash - delta * 4.0)
