@@ -128,10 +128,10 @@ func _process(dt: float) -> void:
 		_was_indoors = indoors
 		if indoors:
 			var bd: CityData.Building = Game.main.interiors.cur_bd
-			_label.text = "INDOORS  ·  " + (bd.name if bd else "")
+			_label.text = tr("INDOORS") + "  ·  " + (bd.name if bd else "")
 		else:
 			var st := map.street_at(center, 30.0)
-			_label.text = map.district_name(center).to_upper() + ("  ·  " + st if st != "" else "")
+			_label.text = map.district_upper(center) + ("  ·  " + st if st != "" else "")
 	_ov.queue_redraw()
 
 
@@ -237,7 +237,7 @@ func _draw_overlay() -> void:
 	# north
 	var n := Vector2(sin(yaw), -cos(yaw)) * (rin - 2.0) + ctr
 	_ov.draw_circle(n, 11.0, Color(0.02, 0.03, 0.05, 0.92))
-	_ov.draw_string(_font, n + Vector2(-8, 6), "N", HORIZONTAL_ALIGNMENT_CENTER, 16, 16, Color(1, 1, 1, 0.95))
+	_ov.draw_string(_font, n + Vector2(-8, 6), "K" if Lang.is_tr() else "N", HORIZONTAL_ALIGNMENT_CENTER, 16, 16, Color(1, 1, 1, 0.95))
 	# the player
 	var a := yaw - facing
 	var tri := PackedVector2Array([Vector2(0, -12), Vector2(8.5, 9), Vector2(0, 4.5), Vector2(-8.5, 9)])

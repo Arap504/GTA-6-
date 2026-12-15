@@ -22,6 +22,7 @@ general/3d_panning_strength=0.6
 
 [autoload]
 
+Lang="*res://src/autoload/lang.gd"
 Game="*res://src/autoload/game.gd"
 Settings="*res://src/autoload/settings.gd"
 Controls="*res://src/autoload/controls.gd"
@@ -98,3 +99,7 @@ near_mask={
 "type": "sampler2D",
 "value": ""
 }
+
+[internationalization]
+
+locale/fallback="en"

@@ -8,7 +8,7 @@ signal weather_changed(w: int)
 signal lightning(distance: float)
 
 enum Weather { CLEAR, CLOUDY, RAIN, STORM, FOG }
-const WEATHER_NAMES := ["Clear", "Cloudy", "Rain", "Storm", "Fog"]
+const WEATHER_NAMES := ["Clear skies", "Cloudy", "Rain", "Storm", "Fog"]
 # cover, dark, rain, fog, wind
 const TARGETS := [
 	[0.32, 0.0, 0.0, 0.0, 0.3],

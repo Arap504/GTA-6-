@@ -26,6 +26,10 @@ const DEFS := [
 	["pause", Vector2(0.965, 0.2), 30.0, "pause", "foot,vehicle", false, 0, ""],
 ]
 const STICK_R := 74.0
+## Names shown on the buttons while the layout is being edited.
+const ACTION_NAMES := {"jump": "Jump", "sprint": "Sprint", "attack": "Attack", "interact": "Interact", "enter": "Enter / exit",
+	"accel": "Gas", "brake": "Brake", "handbrake": "Handbrake", "horn": "Horn", "lights": "Lights", "camera": "Camera",
+	"steer_l": "Steer left", "steer_r": "Steer right", "map": "Map", "phone": "Phone", "pause": "Pause", "stick": "Move"}
 
 class W:
 	extends RefCounted
@@ -60,6 +64,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = load("res://assets/fonts/Rajdhani-Bold.ttf")
+	Lang.changed.connect(queue_redraw)
 	for d in DEFS:
 		var w := W.new()
 		w.action = d[0]
@@ -309,7 +314,7 @@ func _draw() -> void:
 				draw_texture_rect(w.icon, Rect2(c - Vector2(isz, isz) * 0.5 - Vector2(0, r * 0.28), Vector2(isz, isz)), false, Color(1, 1, 1, 0.9 * a))
 			var fs := int(r * 0.32)
 			if fs >= 4 and w.label != "":
-				draw_string(_font, c + Vector2(-r * 0.6, r * 0.55), w.label, HORIZONTAL_ALIGNMENT_CENTER, r * 1.2, fs, Color(1, 1, 1, 0.85 * a))
+				draw_string(_font, c + Vector2(-r * 0.6, r * 0.55), tr(w.label), HORIZONTAL_ALIGNMENT_CENTER, r * 1.2, fs, Color(1, 1, 1, 0.85 * a))
 		else:
 			draw_circle(c, r, fill)
 			draw_arc(c, r, 0.0, TAU, 48, rim, maxf(1.0, 2.0 * s), true)
@@ -318,10 +323,10 @@ func _draw() -> void:
 				draw_texture_rect(w.icon, Rect2(c - Vector2(isz, isz) * 0.5, Vector2(isz, isz)), false, Color(1, 1, 1, 0.92 * a))
 			elif w.label != "" and r > 8.0:
 				var fs := int(r * 0.62)
-				draw_string(_font, c + Vector2(-r, fs * 0.36), w.label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(1, 1, 1, 0.9 * a))
+				draw_string(_font, c + Vector2(-r, fs * 0.36), tr(w.label), HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(1, 1, 1, 0.9 * a))
 		if editing:
 			var fs2 := int(14 * s)
-			draw_string(_font, c + Vector2(-60 * s, r + 16 * s), w.action.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 120 * s, fs2, Color(1, 1, 1, 0.8))
+			draw_string(_font, c + Vector2(-60 * s, r + 16 * s), Lang.upper(tr(String(ACTION_NAMES.get(w.action, w.action)))), HORIZONTAL_ALIGNMENT_CENTER, 120 * s, fs2, Color(1, 1, 1, 0.8))
 
 
 func resize_selected(delta: float) -> void:

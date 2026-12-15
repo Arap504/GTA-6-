@@ -107,7 +107,7 @@ func _process(dt: float) -> void:
 					rec["health"] = 1000.0
 					nodes.erase(plate)
 					v.queue_free()
-					Game.notify.emit("Your %s was towed to Navarro Motors" % String(v.spec.get("name", "vehicle")), "truck")
+					Game.notify.emit(tr("Your %s was towed to Navarro Motors") % String(v.spec.get("name", "vehicle")), "truck")
 				continue
 			var d := Vector2(v.global_position.x - pp.x, v.global_position.z - pp.z).length()
 			if d > FAR and v.driver == null and not (Game.main and Game.main.get("interiors") and Game.main.interiors.holds(v)):

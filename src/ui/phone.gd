@@ -438,6 +438,13 @@ func _player_pos() -> Vector3:
 	return pl.global_position
 
 
+## "Day 3 09:10" (as stored) in the interface language.
+func day_time(s: String) -> String:
+	if s.begins_with("Day "):
+		return tr("Day %s") % s.substr(4)
+	return s
+
+
 # ================================================================== home screen
 func _home() -> void:
 	var clock := VBoxContainer.new()
@@ -447,7 +454,7 @@ func _home() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	clock.add_child(t)
 	var w := int(Game.wenv.weather) if Game.wenv else 0
-	var d := UiTheme.label("Day %d  ·  %s  ·  Solmare Bay" % [Game.wenv.day if Game.wenv else Game.day, WorldEnv.WEATHER_NAMES[clampi(w, 0, 4)]], 16, UiTheme.TEXT_DIM, UiTheme.font_semi)
+	var d := UiTheme.label(tr("Day %d  ·  %s  ·  Solmare Bay") % [Game.wenv.day if Game.wenv else Game.day, tr(WorldEnv.WEATHER_NAMES[clampi(w, 0, 4)])], 16, UiTheme.TEXT_DIM, UiTheme.font_semi)
 	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	clock.add_child(d)
 	var sp := Control.new()
@@ -465,7 +472,7 @@ func _home() -> void:
 	_body.add_child(fill)
 	# widgets: route in progress, latest message
 	if gps != null and gps.active:
-		var rr := _row(_body, _ic("navigation", Color(0.62, 0.45, 1.0)), gps.target_name, "Route  ·  %s to go" % Gps.dist_text(gps.remaining), "", func() -> void: _go("gps"))
+		var rr := _row(_body, _ic("navigation", Color(0.62, 0.45, 1.0)), gps.target_name, tr("Route  ·  %s to go") % Gps.dist_text(gps.remaining), "", func() -> void: _go("gps"))
 		rr.custom_minimum_size = Vector2(0, 64)
 	if not Game.messages.is_empty():
 		var m: Dictionary = Game.messages[0]
@@ -487,7 +494,7 @@ func _app_icon(a: Array) -> Control:
 	var col: Color = a[3]
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
-	v.custom_minimum_size = Vector2(88, 0)
+	v.custom_minimum_size = Vector2(78, 0)   # 4 columns + gaps = the 342 px the screen leaves
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(74, 74)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -513,8 +520,14 @@ func _app_icon(a: Array) -> Control:
 		bd.size = Vector2(26, 26)
 		bd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(bd)
-	var l := UiTheme.label(String(a[1]), 14, UiTheme.TEXT, UiTheme.font_semi)
+	# longer (translated) names get a smaller font so the four columns never widen the grid
+	var txt := tr(String(a[1]))
+	var fs := 14
+	while fs > 11 and UiTheme.font_semi.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 77.0:
+		fs -= 1
+	var l := UiTheme.label(String(a[1]), fs, UiTheme.TEXT, UiTheme.font_semi)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.clip_text = true
 	v.add_child(l)
 	return v
 
@@ -610,7 +623,7 @@ func _call(id: String) -> void:
 	_call_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_body.add_child(_call_lbl)
 	var bubble := _card(_body, Color(1, 1, 1, 0.08))
-	var line := UiTheme.label("\"" + Story.call_line(id) + "\"", 18, UiTheme.TEXT, UiTheme.font_body)
+	var line := UiTheme.label("\"" + tr(Story.call_line(id)) + "\"", 18, UiTheme.TEXT, UiTheme.font_body)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bubble.add_child(line)
 	var fill := Control.new()
@@ -637,7 +650,7 @@ func _threads() -> Array:
 
 
 func _messages() -> void:
-	_header("Messages", "%d unread" % Game.unread_count() if Game.unread_count() > 0 else "")
+	_header("Messages", tr("%d unread") % Game.unread_count() if Game.unread_count() > 0 else "")
 	var list := _scroll()
 	var th := _threads()
 	if th.is_empty():
@@ -661,7 +674,7 @@ func _thread(from: String) -> void:
 			msgs.push_front(m)
 			m["read"] = true
 	if msgs.is_empty():
-		_empty(list, "No messages with %s yet." % Story.contact_name(from))
+		_empty(list, tr("No messages with %s yet.") % tr(Story.contact_name(from)))
 	for m: Dictionary in msgs:
 		var mine := bool(m.get("mine", false))
 		var h := HBoxContainer.new()
@@ -678,7 +691,7 @@ func _thread(from: String) -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size = Vector2(300, 0)
 		v.add_child(l)
-		v.add_child(UiTheme.label(String(m["time"]), 12, UiTheme.TEXT_DIM))
+		v.add_child(UiTheme.label(day_time(String(m["time"])), 12, UiTheme.TEXT_DIM))
 	Game.money_changed.emit(Game.cash, Game.bank)   # refreshes anything showing the unread count
 
 
@@ -691,12 +704,12 @@ func _navigate() -> void:
 		var _stop := func() -> void:
 			gps.clear()
 			_go("gps", null, true)
-		_row(list, _ic("x", UiTheme.DANGER), "Stop route", "%s  ·  %s" % [gps.target_name, Gps.dist_text(gps.remaining)], "", _stop)
+		_row(list, _ic("x", UiTheme.DANGER), "Stop route", "%s  ·  %s" % [tr(gps.target_name), Gps.dist_text(gps.remaining)], "", _stop)
 	var home := _home_place()
 	if not home.is_empty():
 		var hp: Vector3 = home["pos"]
 		_row(list, _ic("house", MapData.cat_color("home")), "Home", "%s  ·  %s" % [String(home["name"]), Gps.dist_text(hp.distance_to(p))], "",
-			func() -> void: _route(hp, "Home", "home"))
+			func() -> void: _route(hp, "Home", "home"))   # names stay keys: every display translates them
 	if map == null:
 		return
 	for cat: String in NAV_CATS:
@@ -724,7 +737,7 @@ func _route(pos: Vector3, nm: String, cat: String) -> void:
 	if gps == null:
 		return
 	gps.set_target(pos, nm, cat)
-	Game.notify.emit("Route set  ·  " + nm, "navigation")
+	Game.notify.emit(tr("Route set") + "  ·  " + tr(nm), "navigation")
 	close_phone()
 
 
@@ -740,7 +753,7 @@ func _camera() -> void:
 	if files.is_empty():
 		_empty(list, "Your photos will appear here.")
 		return
-	list.add_child(UiTheme.label("GALLERY  ·  %d" % files.size(), 15, UiTheme.ACCENT, UiTheme.font_bold))
+	list.add_child(UiTheme.label(tr("GALLERY  ·  %d") % files.size(), 15, UiTheme.ACCENT, UiTheme.font_bold))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)
@@ -795,7 +808,7 @@ func _bank() -> void:
 	card.add_child(cv)
 	cv.add_child(UiTheme.label("CHECKING  ·  KAI NAVARRO", 14, Color(1, 1, 1, 0.7), UiTheme.font_bold))
 	cv.add_child(UiTheme.label(Game.money_str(Game.bank), 46, Color.WHITE, UiTheme.font_title))
-	cv.add_child(UiTheme.label("Cash in wallet  %s" % Game.money_str(Game.cash), 16, Color(1, 1, 1, 0.8), UiTheme.font_semi))
+	cv.add_child(UiTheme.label(tr("Cash in wallet  %s") % Game.money_str(Game.cash), 16, Color(1, 1, 1, 0.8), UiTheme.font_semi))
 	if Game.owns_property("prop_marina_cafe"):
 		var inc := _card(_body, Color(1, 1, 1, 0.05))
 		inc.add_child(UiTheme.label("Marina Café  ·  +$1,500 every day at 06:00", 15, UiTheme.MONEY, UiTheme.font_semi))
@@ -809,7 +822,7 @@ func _bank() -> void:
 		var icon := "arrow-down" if k == "in" else ("repeat" if k == "xfer" else "credit-card")
 		var col := UiTheme.MONEY if k == "in" else (UiTheme.ACCENT if k == "xfer" else UiTheme.TEXT)
 		var amount := ("+" if a > 0 else "") + Game.money_str(a)
-		_row(list, _ic(icon, col), String(e["text"]), String(e["t"]), amount, Callable(), col)
+		_row(list, _ic(icon, col), String(e["text"]), day_time(String(e["t"])), amount, Callable(), col)
 
 
 # ================================================================== vehicles
@@ -831,11 +844,11 @@ func _veh_status(rec: Dictionary) -> String:
 		if node == (Game.player as Player).vehicle:
 			return "You're driving it"
 	var d := p.distance_to(_player_pos())
-	return "Parked  ·  %s  ·  %s" % [map.district_name(p) if map else "", Gps.dist_text(d)]
+	return tr("Parked  ·  %s  ·  %s") % [map.district_name(p) if map else "", Gps.dist_text(d)]
 
 
 func _vehicles() -> void:
-	_header("Vehicles", "%d owned" % Game.owned_vehicles.size())
+	_header("Vehicles", tr("%d owned") % Game.owned_vehicles.size())
 	var list := _scroll()
 	if Game.owned_vehicles.is_empty():
 		_empty(list, "You don't own a vehicle yet. Visit a dealership.")
@@ -850,20 +863,20 @@ func _vehicles() -> void:
 
 
 func _vehicle(rec: Dictionary) -> void:
-	_header(_veh_name(rec), "%s  ·  %s" % [String(rec["plate"]), String(VehicleSpecs.get_spec(String(rec["model"])).get("class", ""))])
+	_header(_veh_name(rec), "%s  ·  %s" % [String(rec["plate"]), tr(String(VehicleSpecs.get_spec(String(rec["model"])).get("class", "")))])
 	var card := _card(_body)
 	card.add_child(UiTheme.label(_veh_status(rec), 17, UiTheme.TEXT, UiTheme.font_semi))
 	var hp := float(rec.get("health", 1000.0))
 	var node: Vehicle = Game.main.garage.nodes.get(String(rec["plate"])) if Game.main else null
 	if node != null and is_instance_valid(node):
 		hp = node.health
-	card.add_child(UiTheme.label("Condition %d%%" % int(clampf(hp / 10.0, 0.0, 100.0)), 15, UiTheme.TEXT_DIM, UiTheme.font_semi))
+	card.add_child(UiTheme.label(tr("Condition %d%%") % int(clampf(hp / 10.0, 0.0, 100.0)), 15, UiTheme.TEXT_DIM, UiTheme.font_semi))
 	var mods: Dictionary = rec.get("mods", {})
 	var up := []
 	for k: String in ["engine", "brakes", "tires", "armor"]:
 		if int(mods.get(k, 0)) > 0:
-			up.append("%s %d" % [k.capitalize(), int(mods[k])])
-	card.add_child(UiTheme.label("Upgrades: " + (", ".join(up) if not up.is_empty() else "stock"), 15, UiTheme.TEXT_DIM))
+			up.append("%s %d" % [tr(k.capitalize()), int(mods[k])])
+	card.add_child(UiTheme.label(tr("Upgrades: %s") % (", ".join(up) if not up.is_empty() else tr("stock")), 15, UiTheme.TEXT_DIM))
 	var fill := Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_child(fill)
@@ -887,7 +900,7 @@ func _vehicle(rec: Dictionary) -> void:
 	var _deliver := func() -> void:
 		close_phone()
 		services.deliver(r)
-	var b := _button(_body, "Deliver to me  %s" % Game.money_str(fee), "truck", _deliver, true, why != "")
+	var b := _button(_body, tr("Deliver to me  %s") % Game.money_str(fee), "truck", _deliver, true, why != "")
 	if why != "":
 		_body.add_child(UiTheme.label(why, 14, UiTheme.TEXT_DIM))
 	b.tooltip_text = why
@@ -939,12 +952,11 @@ func _taxi() -> void:
 
 # ================================================================== jobs
 func _jobs() -> void:
-	var ch := Story.chapter(int(Game.story.get("chapter", 0)))
 	_header("Jobs")
 	var card := _card(_body, Color(0.92, 0.28, 0.33, 0.14))
-	card.add_child(UiTheme.label("STORY  ·  CHAPTER %d" % (int(Game.story.get("chapter", 0)) + 1), 14, UiTheme.DANGER, UiTheme.font_bold))
-	card.add_child(UiTheme.label(String(ch[0]), 28, UiTheme.TEXT, UiTheme.font_title))
-	var d := UiTheme.label(String(ch[1]), 16, UiTheme.TEXT_DIM)
+	card.add_child(UiTheme.label("FREE ROAM", 14, UiTheme.DANGER, UiTheme.font_bold))
+	card.add_child(UiTheme.label("Solmare Bay", 28, UiTheme.TEXT, UiTheme.font_title))
+	var d := UiTheme.label("Explore the city at your own pace: buy cars and homes, shop, eat out and stay ahead of the police.", 16, UiTheme.TEXT_DIM)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	card.add_child(d)
 	var list := _scroll()
@@ -977,7 +989,7 @@ func _bag() -> void:
 		var _use := func() -> void:
 			_use_item(iid)
 			_go("bag", null)
-		_row(list, _ic(String(it.get("icon", "briefcase")), UiTheme.ACCENT2), "%s  ×%d" % [nm, n], _item_hint(id, it),
+		_row(list, _ic(String(it.get("icon", "briefcase")), UiTheme.ACCENT2), "%s  ×%d" % [tr(nm), n], _item_hint(id, it),
 			"USE" if use else "", _use if use else Callable())
 	var gadgets := [["scanner", "Police scanner", "radio"], ["tracker", "Vehicle tracker", "locate-fixed"],
 		["city_guide", "City guide", "map"], ["phone_pro", "Nova X2 smartphone", "smartphone"],
@@ -1019,7 +1031,7 @@ func _use_item(id: String) -> void:
 		"novel":
 			var lines := ["The fog came in off the bay like it owned the docks.", "Nobody on Pier 9 ever saw anything. That was the job.",
 				"She paid in cash and left before the coffee went cold."]
-			Game.notify.emit("\"%s\"" % lines[randi() % lines.size()], "folder-open")
+			Game.notify.emit("\"%s\"" % tr(lines[randi() % lines.size()]), "folder-open")
 
 
 # ================================================================== homes
@@ -1065,18 +1077,17 @@ func _stats() -> void:
 	var s := Game.stats
 	var pt := float(s.get("playtime", 0.0))
 	var rows := [
-		["timer", "Time played", "%dh %02dm" % [int(pt / 3600.0), int(pt / 60.0) % 60]],
+		["timer", "Time played", tr("%dh %02dm") % [int(pt / 3600.0), int(pt / 60.0) % 60]],
 		["sun", "Days in Solmare", str(Game.wenv.day if Game.wenv else Game.day)],
 		["footprints", "Distance on foot", Gps.dist_text(float(s.get("distance_walked", 0.0)))],
 		["car", "Distance driven", Gps.dist_text(float(s.get("distance_driven", 0.0)))],
 		["banknote", "Money earned", Game.money_str(int(s.get("earned", 0)))],
 		["credit-card", "Money spent", Game.money_str(int(s.get("spent", 0)))],
-		["siren", "Highest wanted level", "%d stars" % int(s.get("wanted_max", 0))],
+		["siren", "Highest wanted level", tr("%d stars") % int(s.get("wanted_max", 0))],
 		["camera", "Photos taken", str(int(s.get("photos", 0)))],
 		["car", "Vehicles owned", str(Game.owned_vehicles.size())],
 		["house", "Properties owned", str(Game.owned_properties.size())],
 		["activity", "Fitness", "%d / 100" % int(float(s.get("fitness", 0.0)))],
-		["flag", "Missions completed", str(Game.missions_done.size())],
 	]
 	for r: Array in rows:
 		_row(list, _ic(String(r[0]), UiTheme.ACCENT2), String(r[1]), "", String(r[2]), Callable(), UiTheme.TEXT)

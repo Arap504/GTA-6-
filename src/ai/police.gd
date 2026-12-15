@@ -1407,7 +1407,7 @@ func bust(_by: Node) -> void:
 		if is_instance_valid(c) and c.st != Cop.St.DOWN and c.st != Cop.St.AIR:
 			c.st = Cop.St.IDLE
 	var fee := mini(Game.cash + Game.bank, 150 + int(float(Game.cash) * 0.1))
-	_sequence("ARRESTED", "Bail paid: %s" % Game.money_str(fee), Color(0.45, 0.68, 1.0), "police", fee)
+	_sequence("ARRESTED", tr("Bail paid: %s") % Game.money_str(fee), Color(0.45, 0.68, 1.0), "police", fee)
 
 
 func _on_player_died() -> void:
@@ -1421,7 +1421,7 @@ func _on_player_died() -> void:
 		pl.vehicle.is_player = false
 		pl.vehicle.throttle = 0.0
 	var fee := mini(Game.cash + Game.bank, 250 + int(float(Game.cash) * 0.05))
-	_sequence("HOSPITALIZED", "Medical bill: %s" % Game.money_str(fee), UiTheme.DANGER, "hospital", fee)
+	_sequence("HOSPITALIZED", tr("Medical bill: %s") % Game.money_str(fee), UiTheme.DANGER, "hospital", fee)
 
 
 func _sequence(title: String, sub: String, col: Color, place: String, fee: int) -> void:

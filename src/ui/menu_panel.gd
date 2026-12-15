@@ -240,7 +240,7 @@ func select(i: int) -> void:
 	var price := int(it.get("price", -1))
 	var txt := String(it.get("action", _primary_text))
 	if price > 0 and not it.has("action") and String(it.get("tag", "")) == "":
-		txt = "%s  %s" % [_primary_text, Game.money_str(price)]
+		txt = "%s  %s" % [tr(_primary_text), Game.money_str(price)]
 	_primary.text = txt
 	_primary.disabled = bool(it.get("disabled", false))
 	_ensure_visible(i)
@@ -265,7 +265,7 @@ func set_info(text: String) -> void:
 
 func _refresh_money() -> void:
 	if _money:
-		_money.text = "%s\nBank %s" % [Game.money_str(Game.cash), Game.money_str(Game.bank)]
+		_money.text = tr("%s\nBank %s") % [Game.money_str(Game.cash), Game.money_str(Game.bank)]
 		_money.add_theme_font_size_override("font_size", 24)
 
 

@@ -45,7 +45,7 @@ func taxi(to: Vector3, label: String) -> void:
 	var pl: Player = Game.player
 	var fare := taxi_fare(pl.global_position, to)
 	if Game.cash + Game.bank < fare:
-		Game.notify.emit("Not enough money for the fare (%s)" % Game.money_str(fare), "circle-alert")
+		Game.notify.emit(tr("Not enough money for the fare (%s)") % Game.money_str(fare), "circle-alert")
 		return
 	busy = true
 	main.hud.toast("Solmare Cabs  ·  a driver is on the way", "car")
@@ -90,7 +90,7 @@ func taxi(to: Vector3, label: String) -> void:
 	await get_tree().create_timer(0.3).timeout
 	main.hud.fade(0.0, 0.8)
 	pl.controllable = true
-	main.hud.toast("Dropped off  ·  " + label, "map-pin")
+	main.hud.toast(tr("Dropped off") + "  ·  " + tr(label), "map-pin")
 	busy = false
 
 
@@ -128,7 +128,7 @@ func deliver(rec: Dictionary) -> void:
 		return
 	delivering = true
 	var nm := String(VehicleSpecs.get_spec(String(rec["model"])).get("name", "vehicle"))
-	main.hud.toast("Navarro Garage  ·  your %s is on its way" % nm, "truck")
+	main.hud.toast(tr("Navarro Garage  ·  your %s is on its way") % nm, "truck")
 	await get_tree().create_timer(4.0).timeout
 	var pl: Player = Game.player
 	var v: Vehicle = main.garage.nodes.get(String(rec["plate"]))
@@ -146,4 +146,4 @@ func deliver(rec: Dictionary) -> void:
 	var nv: Vehicle = main.garage.spawn(rec, sp[0] + Vector3(0, 0.3, 0), sp[1])
 	nv.health = maxf(nv.health, 300.0)
 	delivering = false
-	main.hud.toast("Your %s is parked nearby" % nm, "car")
+	main.hud.toast(tr("Your %s is parked nearby") % nm, "car")

@@ -79,7 +79,7 @@ static func cat_color(cat: String) -> Color:
 
 
 static func cat_name(cat: String) -> String:
-	return String(CATS.get(cat, ["Place", "map-pin", Color.WHITE])[0])
+	return Lang.t(String(CATS.get(cat, ["Place", "map-pin", Color.WHITE])[0]))
 
 
 func build(p_city: CityData) -> void:
@@ -203,7 +203,14 @@ func street_at(p: Vector3, max_d := 40.0) -> String:
 
 
 func district_name(p: Vector3) -> String:
-	return CityStyle.DISTRICT_NAMES[city.district_at(p.x, p.z)]
+	return Lang.t(CityStyle.DISTRICT_NAMES[city.district_at(p.x, p.z)])
+
+
+## Upper-case district name: Turkish rules only for translated names (English names keep "i" → "I").
+func district_upper(p: Vector3) -> String:
+	var en: String = CityStyle.DISTRICT_NAMES[city.district_at(p.x, p.z)]
+	var t := Lang.t(en)
+	return Lang.upper(t) if t != en else en.to_upper()
 
 
 func _find_district_labels() -> void:

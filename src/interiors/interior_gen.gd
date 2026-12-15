@@ -115,7 +115,7 @@ static func build(bd: CityData.Building, opts := {}) -> Interior:
 		_:
 			_lobby(it, k, r, bd)
 	if bd.prop_id != "" and not bool(opts.get("owned", false)):
-		it.point(Vector3(1.4, 0, -2.0), "Buy %s  %s" % [bd.name, Game.money_str(bd.price)], "buy_property", bd.prop_id, "key-round", 1.3)
+		it.point(Vector3(1.4, 0, -2.0), Lang.t("Buy %s  %s") % [bd.name, Game.money_str(bd.price)], "buy_property", bd.prop_id, "key-round", 1.3)
 	k.view_height = it.view_height
 	k.finish(it)
 	return it
@@ -189,7 +189,7 @@ static func _store(it: Interior, k: IKit, r: RandomNumberGenerator, bd: CityData
 	k.register(Vector3(3.9, 1.05, -2.5), PI * 0.5)
 	k.shelf(Vector3(5.7, 0, -3.2), PI * 0.5, 3.0, 2.3, 0.5, D.SHELF_BOTTLES if not wood else D.BOOKS, frame)
 	it.spot(Vector3(4.85, 0, -3.3), PI * 0.5, "idle", "clerk", _clerk_seed(r))
-	it.point(Vector3(2.9, 0, -3.2), "Shop  ·  " + bd.name, "shop", th["catalog"], "shopping-bag", 1.4)
+	it.point(Vector3(2.9, 0, -3.2), Lang.t("Shop  ·  %s") % bd.name, "shop", th["catalog"], "shopping-bag", 1.4)
 	var cells: Array = th["cells"]
 	if bool(th.get("flowers", false)):
 		# flower stands
@@ -271,7 +271,7 @@ static func _food(it: Interior, k: IKit, r: RandomNumberGenerator, bd: CityData.
 	k.light(Vector3(0.6, 2.2, -9.0), WARM, 1.1, 6.5)
 	it.spot(Vector3(0.4, 0, -10.25), PI, "idle", "clerk", _clerk_seed(r))
 	it.spot(Vector3(-1.4, 0, -10.95), 0.0, "work", "clerk", _clerk_seed(r))
-	it.point(Vector3(0.6, 0, -8.4), "Order  ·  " + bd.name, "food", th["catalog"], "utensils", 1.4)
+	it.point(Vector3(0.6, 0, -8.4), Lang.t("Order  ·  %s") % bd.name, "food", th["catalog"], "utensils", 1.4)
 	# dining room
 	var booths := bool(th.get("booths", false))
 	var tables := [Vector3(-3.7, 0, -3.3), Vector3(3.7, 0, -3.3), Vector3(-3.7, 0, -6.4), Vector3(0.0, 0, -6.4), Vector3(3.7, 0, -6.4)]
@@ -711,7 +711,7 @@ static func _home(it: Interior, k: IKit, r: RandomNumberGenerator, bd: CityData.
 	if bd.kind in [K.APARTMENT, K.TOWER, K.HOTEL] or bd.prop_id == "prop_beach_penthouse":
 		bd_floor = maxi(1, bd.floors - 1) if size == 2 else clampi(bd.floors / 2, 1, 12)
 	it.view_height = bd_floor * 3.2
-	it.floor_label = ("Floor %d" % (bd_floor + 1)) if bd_floor > 0 else ""
+	it.floor_label = (Lang.t("Floor %d") % (bd_floor + 1)) if bd_floor > 0 else ""
 	k.room(Rect2(-W * 0.5, -Dp, W, Dp), 0.0, H, floor_l, wall_l, IL.CEILING, {0: front}, tint, 0.45 if floor_l == IL.WOOD else 0.2)
 	var dark_wood := Color(0.24, 0.16, 0.1)
 	var sofa_c: Color = [Color(0.32, 0.36, 0.42), Color(0.55, 0.52, 0.48), Color(0.9, 0.88, 0.84), Color(0.35, 0.22, 0.14)][size]

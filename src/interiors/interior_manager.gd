@@ -111,7 +111,7 @@ func _find_interaction(pl: Player) -> Dictionary:
 			return {}
 		var b := _drive_in_near(v.global_position)
 		if b != null:
-			return {"text": "Drive in  ·  " + b.name, "icon": "wrench" if b.poi == "modshop" else "warehouse", "action": "drive_in", "bd": b}
+			return {"text": tr("Drive in  ·  %s") % b.name, "icon": "wrench" if b.poi == "modshop" else "warehouse", "action": "drive_in", "bd": b}
 		return {}
 	if pl.state != Player.St.GROUND:
 		return {}
@@ -126,12 +126,12 @@ func _find_interaction(pl: Player) -> Dictionary:
 			return {"text": "Use ATM", "icon": "credit-card", "action": "atm"}
 	var b2 := _door_near(p)
 	if b2 != null:
-		var t := "Enter  ·  " + b2.name
+		var t := tr("Enter  ·  %s") % tr(b2.name)
 		if b2.prop_id != "":
 			if Game.owns_property(b2.prop_id):
-				t = "Enter  ·  " + b2.name + "  (home)"
+				t = tr("Enter  ·  %s  (home)") % tr(b2.name)
 			else:
-				t = "View  ·  %s  ·  for sale %s" % [b2.name, Game.money_str(b2.price)]
+				t = tr("View  ·  %s  ·  for sale %s") % [tr(b2.name), Game.money_str(b2.price)]
 		return {"text": t, "icon": "door-open", "action": "enter", "bd": b2}
 	return {}
 
@@ -218,7 +218,7 @@ func _do(n: Dictionary) -> void:
 			elif Game.spend(int(arg), "Treatment"):
 				pl.heal(true)
 		"info":
-			main.hud.subtitle(String(arg), 4.0)
+			main.hud.subtitle(tr(String(arg)), 4.0)
 		"dance":
 			_dancing = true
 			pl.controllable = true
@@ -308,7 +308,7 @@ func _enter(bd: CityData.Building, by_car := false, at_elevator := false) -> voi
 	Game.wenv.indoor = true
 	Game.wenv.refresh()
 	main.hud.fade(0.0, 0.5)
-	main.hud.toast(c.title + ("  ·  " + c.floor_label if c.floor_label != "" else ""), "map-pin")
+	main.hud.toast(tr(c.title) + ("  ·  " + c.floor_label if c.floor_label != "" else ""), "map-pin")
 	pl.controllable = true
 	_busy = false
 	if by_car:
@@ -317,7 +317,7 @@ func _enter(bd: CityData.Building, by_car := false, at_elevator := false) -> voi
 		else:
 			_garage_menu()
 	elif c.layout == "house" and bd.prop_id == "":
-		main.hud.subtitle("Who are you? This is a private home!", 3.5, "Resident")
+		main.hud.subtitle(tr("Who are you? This is a private home!"), 3.5, tr("Resident"))
 
 
 func _build(bd: CityData.Building) -> void:
@@ -440,7 +440,7 @@ func _elevator_menu() -> void:
 		if bd.prop_id != "" and Game.owns_property(bd.prop_id):
 			rows.append({"name": "Your apartment", "desc": bd.name, "icon": "house", "id": "home", "action": "Go"})
 	if current != null:
-		rows.append({"name": "Roof", "desc": "%d m above the street" % int(bd.h), "icon": "arrow-up", "id": "roof", "action": "Go"})
+		rows.append({"name": "Roof", "desc": tr("%d m above the street") % int(bd.h), "icon": "arrow-up", "id": "roof", "action": "Go"})
 	var _ok := func(it: Dictionary) -> void:
 		menu.close()
 		match String(it["id"]):
@@ -476,7 +476,7 @@ func _go_roof(bd: CityData.Building) -> void:
 	pl.teleport(best + Vector3(0, 0.1, 0), yaw)
 	main.cam.set_mode(CamRig.Mode.FOOT)
 	main.cam.yaw = yaw
-	main.hud.toast("Roof  ·  " + bd.name, "arrow-up")
+	main.hud.toast(tr("Roof  ·  %s") % bd.name, "arrow-up")
 
 
 func _from_roof(bd: CityData.Building, lobby: bool) -> void:
@@ -533,7 +533,7 @@ func _items_menu(list: Array, title: String, sub: String) -> void:
 		var item := String(it.get("item", ""))
 		if item != "":
 			var have := int(Game.inventory.get(item, 0))
-			row["desc"] = "%s  ·  you have %d" % [String(it["desc"]), have]
+			row["desc"] = tr("%s  ·  you have %d") % [tr(String(it["desc"])), have]
 			if have >= int(it.get("max", 99)):
 				row["tag"] = "FULL"
 				row["disabled"] = true
@@ -552,16 +552,16 @@ func _items_menu(list: Array, title: String, sub: String) -> void:
 
 func _use_item(it: Dictionary) -> void:
 	var pl: Player = Game.player
-	var msg := String(it["name"])
+	var msg := tr(String(it["name"]))
 	if it.has("heal"):
 		pl.heal_by(float(it["heal"]))
-		msg += "  ·  health +%d" % int(it["heal"])
+		msg += "  ·  " + tr("health +%d") % int(it["heal"])
 	if it.has("stamina"):
 		pl.stamina = 100.0
 	if it.has("item"):
 		var k := String(it["item"])
 		Game.inventory[k] = int(Game.inventory.get(k, 0)) + 1
-		msg += "  ·  added to inventory"
+		msg += "  ·  " + tr("added to inventory")
 	if it.has("flag"):
 		Game.set_flag(String(it["flag"]))
 	if it.has("fitness"):
@@ -573,7 +573,7 @@ func _use_item(it: Dictionary) -> void:
 		elif r < 0.17:
 			Game.add_money(20, "Scratch card win")
 		else:
-			msg += "  ·  no luck"
+			msg += "  ·  " + tr("no luck")
 	main.hud.toast(msg, String(it.get("icon", "shopping-bag")))
 
 
@@ -582,9 +582,9 @@ func _bank_menu(atm: bool) -> void:
 	var rows: Array = []
 	rows.append({"name": "Deposit all cash", "desc": "Keep your money safe from muggers and hospital bills", "icon": "banknote", "id": "dep_all", "action": "Deposit", "disabled": Game.cash <= 0})
 	for a: int in [100, 500, 1000]:
-		rows.append({"name": "Deposit %s" % Game.money_str(a), "icon": "banknote", "id": "dep", "amount": a, "action": "Deposit", "disabled": Game.cash < a})
+		rows.append({"name": tr("Deposit %s") % Game.money_str(a), "icon": "banknote", "id": "dep", "amount": a, "action": "Deposit", "disabled": Game.cash < a})
 	for a: int in [100, 500, 1000, 5000]:
-		rows.append({"name": "Withdraw %s" % Game.money_str(a), "icon": "wallet", "id": "wd", "amount": a, "action": "Withdraw", "disabled": Game.bank < a})
+		rows.append({"name": tr("Withdraw %s") % Game.money_str(a), "icon": "wallet", "id": "wd", "amount": a, "action": "Withdraw", "disabled": Game.bank < a})
 	var _ok := func(it: Dictionary) -> void:
 		match String(it["id"]):
 			"dep_all":
@@ -596,7 +596,7 @@ func _bank_menu(atm: bool) -> void:
 		var keep := menu.sel
 		_bank_menu(atm)
 		menu.select(keep)
-	_open("ATM" if atm else "Banco Solmare", "Cash %s  ·  Balance %s" % [Game.money_str(Game.cash), Game.money_str(Game.bank)], rows, _ok)
+	_open("ATM" if atm else "Banco Solmare", tr("Cash %s  ·  Balance %s") % [Game.money_str(Game.cash), Game.money_str(Game.bank)], rows, _ok)
 
 
 # ------------------------------------------------------------------ clothing, wardrobe, barber
@@ -656,7 +656,7 @@ func _show_clothes(wardrobe: bool, tab: int) -> void:
 			Game.owned_clothes.append(id)
 		Game.player_look = _apply_cloth(Game.player_look, it)
 		(Game.player as Player).set_look(Game.player_look)
-		main.hud.toast("Wearing: %s" % String(it["name"]), "shirt")
+		main.hud.toast(tr("Wearing: %s") % tr(String(it["name"])), "shirt")
 		var keep := menu.sel
 		_show_clothes(wardrobe, tab)
 		menu.select(keep)
@@ -672,7 +672,7 @@ func _show_clothes(wardrobe: bool, tab: int) -> void:
 
 
 static func _col_name(ci: int) -> String:
-	return Catalog.COLOR_NAMES[ci] if ci < Catalog.COLOR_NAMES.size() else "Colour %d" % ci
+	return Catalog.COLOR_NAMES[ci] if ci < Catalog.COLOR_NAMES.size() else Lang.t("Colour %d") % ci
 
 
 func _apply_cloth(base: Dictionary, it: Dictionary) -> Dictionary:
@@ -790,7 +790,7 @@ func _gym() -> void:
 	Game.stats["fitness"] = minf(100.0, fit + 5.0)
 	pl.stamina = 100.0
 	main.hud.fade(0.0, 0.6)
-	main.hud.toast("Workout done  ·  fitness %d / 100" % int(Game.stats["fitness"]), "activity")
+	main.hud.toast(tr("Workout done  ·  fitness %d / 100") % int(Game.stats["fitness"]), "activity")
 	pl.controllable = true
 	_busy = false
 
@@ -838,7 +838,7 @@ func _sleep(price: int, bed: Array = []) -> void:
 	var ok := SaveSys.save_game(0)
 	await get_tree().create_timer(0.4).timeout
 	main.hud.fade(0.0, 0.8)
-	main.hud.toast("Slept until %s  ·  %s" % [Game.wenv.time_string(), "game saved" if ok else "save failed"], "save" if ok else "circle-alert")
+	main.hud.toast(tr("Slept until %s  ·  %s") % [Game.wenv.time_string(), tr("game saved") if ok else tr("save failed")], "save" if ok else "circle-alert")
 	pl.controllable = true
 	_busy = false
 
@@ -846,7 +846,7 @@ func _sleep(price: int, bed: Array = []) -> void:
 # ------------------------------------------------------------------ properties
 func _property_menu(id: String) -> void:
 	var bd := cur_bd
-	var rows := [{"id": "buy", "name": "Buy %s" % bd.name, "desc": _prop_desc(id), "price": bd.price, "icon": "key-round"}]
+	var rows := [{"id": "buy", "name": tr("Buy %s") % bd.name, "desc": _prop_desc(id), "price": bd.price, "icon": "key-round"}]
 	var _ok := func(_it: Dictionary) -> void:
 		if Game.owns_property(id):
 			return
@@ -857,7 +857,7 @@ func _property_menu(id: String) -> void:
 			Game.home_property = id
 		menu.close()
 		main.hud.big_message("PROPERTY PURCHASED", bd.name, UiTheme.MONEY)
-		main.hud.toast("%s is yours" % bd.name, "key-round")
+		main.hud.toast(tr("%s is yours") % bd.name, "key-round")
 		_rebuild()
 	_open(bd.name, "For sale", rows, _ok)
 	menu.set_info(_prop_desc(id))
@@ -911,9 +911,9 @@ func _show_dealer(tab: int) -> void:
 			for r: Dictionary in Game.owned_vehicles:
 				if r["model"] == id:
 					n += 1
-			rows.append({"id": id, "name": String(s["name"]), "desc": "%s  ·  %d km/h  ·  %d hp" % [s["class"], int(VehicleSpecs.top_speed_kmh(id)), int(float(s["power"]) * 1.341)],
-				"price": int(s["price"]), "tag": ("OWNED x%d" % n) if n > 1 else ("OWNED" if n == 1 else ""), "icon": "ship" if s["body"] == VehicleSpecs.Body.BOAT else ("bike" if s["body"] == VehicleSpecs.Body.BIKE else "car"),
-				"info": "%s  ·  delivered %s" % [String(s["name"]), "to the marina" if s["body"] == VehicleSpecs.Body.BOAT else "to the street outside"]})
+			rows.append({"id": id, "name": String(s["name"]), "desc": tr("%s  ·  %d km/h  ·  %d hp") % [tr(String(s["class"])), int(VehicleSpecs.top_speed_kmh(id)), int(float(s["power"]) * 1.341)],
+				"price": int(s["price"]), "tag": (tr("OWNED x%d") % n) if n > 1 else ("OWNED" if n == 1 else ""), "icon": "ship" if s["body"] == VehicleSpecs.Body.BOAT else ("bike" if s["body"] == VehicleSpecs.Body.BIKE else "car"),
+				"info": (tr("%s  ·  delivered to the marina") if s["body"] == VehicleSpecs.Body.BOAT else tr("%s  ·  delivered to the street outside")) % String(s["name"])})
 	else:
 		for p: Array in Catalog.PAINTS:
 			rows.append({"id": "paint", "name": String(p[0]), "color": p[1], "price": 0, "action": "Choose colour", "col": p[1],
@@ -1008,8 +1008,8 @@ func _buy_vehicle(model: String) -> void:
 	var rec: Dictionary = main.garage.add_vehicle(model, _preview_col, pos, yaw)
 	menu.close()
 	main.hud.big_message("NEW VEHICLE", String(s["name"]), UiTheme.MONEY)
-	main.hud.toast("%s  ·  plate %s  ·  %s" % [String(s["name"]), String(rec["plate"]),
-		"waiting at the marina" if s["body"] == VehicleSpecs.Body.BOAT else "parked outside"], "key-round")
+	main.hud.toast(tr("%s  ·  plate %s  ·  %s") % [String(s["name"]), String(rec["plate"]),
+		tr("waiting at the marina") if s["body"] == VehicleSpecs.Body.BOAT else tr("parked outside")], "key-round")
 
 
 # ------------------------------------------------------------------ mod shop
@@ -1056,18 +1056,18 @@ func _show_mods(tab: int) -> void:
 					rows.append({"id": "rims", "name": String(rm[0]), "desc": "Rims", "icon": "settings", "price": int(rm[2]), "tag": "FITTED" if cur else "", "disabled": cur, "style": rm[1]})
 				for rc: Array in Catalog.RIM_COLORS:
 					var cur2 := (mods.get("rim_col", Color(-1, 0, 0)) as Color).is_equal_approx(rc[1])
-					rows.append({"id": "rim_col", "name": "%s rims" % String(rc[0]), "desc": "Rim finish", "color": rc[1], "price": 350, "tag": "FITTED" if cur2 else "", "disabled": cur2, "col": rc[1]})
+					rows.append({"id": "rim_col", "name": tr("%s rims") % tr(String(rc[0])), "desc": "Rim finish", "color": rc[1], "price": 350, "tag": "FITTED" if cur2 else "", "disabled": cur2, "col": rc[1]})
 		2:
 			for key: String in Catalog.UPGRADES:
 				var u: Dictionary = Catalog.UPGRADES[key]
 				var lvl := int(mods.get(key, 0))
 				var levels: Array = u["levels"]
 				for i in range(1, levels.size()):
-					rows.append({"id": "up", "key": key, "level": i, "name": "%s  ·  %s" % [String(u["name"]), String(levels[i])], "icon": String(u["icon"]),
+					rows.append({"id": "up", "key": key, "level": i, "name": "%s  ·  %s" % [tr(String(u["name"])), tr(String(levels[i]))], "icon": String(u["icon"]),
 						"price": int(u["prices"][i]), "tag": "INSTALLED" if i <= lvl else "", "disabled": i != lvl + 1})
 		3:
 			var rp := Catalog.repair_price(v)
-			rows.append({"id": "repair", "name": "Repair body & engine", "desc": "Condition %d%%" % int(clampf(v.health / 10.0, 0.0, 100.0)), "icon": "wrench",
+			rows.append({"id": "repair", "name": "Repair body & engine", "desc": tr("Condition %d%%") % int(clampf(v.health / 10.0, 0.0, 100.0)), "icon": "wrench",
 				"price": rp, "disabled": v.health >= 999.0 and not v.wrecked})
 			rows.append({"id": "wash", "name": "Wash & polish", "icon": "sparkles", "price": 25, "disabled": v.dirt < 0.05})
 	var own: bool = not main.garage.record_for(v).is_empty()
@@ -1088,7 +1088,7 @@ func _show_mods(tab: int) -> void:
 			"wash":
 				v.dirt = 0.0
 		Garage.apply_mods(v, mods)
-		main.hud.toast("%s  ·  done" % String(it["name"]), "wrench")
+		main.hud.toast(tr("%s  ·  done") % tr(String(it["name"])), "wrench")
 		var keep := menu.sel
 		_show_mods(tab)
 		menu.select(keep)
@@ -1105,7 +1105,7 @@ func _show_mods(tab: int) -> void:
 	var _tabf := func(i: int) -> void:
 		_tab = i
 		_show_mods(i)
-	_open("Auto Mods", String(v.spec.get("name", "Vehicle")) + ("" if own else "  ·  not your vehicle"), rows, _ok, _sel, ["Paint", "Wheels", "Performance", "Service"], _tabf)
+	_open("Auto Mods", String(v.spec.get("name", "Vehicle")) + ("" if own else "  ·  " + tr("not your vehicle")), rows, _ok, _sel, ["Paint", "Wheels", "Performance", "Service"], _tabf)
 	menu.on_close = func() -> void:
 		if is_instance_valid(v):
 			Garage.apply_mods(v, mods)
@@ -1120,7 +1120,7 @@ func _garage_menu() -> void:
 	if v != null:
 		var rec: Dictionary = main.garage.record_for(v)
 		if not rec.is_empty():
-			rows.append({"id": "store", "name": "Store this %s" % String(v.spec["name"]), "desc": "Plate %s" % String(rec["plate"]), "icon": "warehouse", "action": "Store"})
+			rows.append({"id": "store", "name": tr("Store this %s") % String(v.spec["name"]), "desc": tr("Plate %s") % String(rec["plate"]), "icon": "warehouse", "action": "Store"})
 		else:
 			rows.append({"id": "none", "name": String(v.spec["name"]), "desc": "Only vehicles you own can be stored here", "icon": "lock", "disabled": true})
 	for rec: Dictionary in Game.owned_vehicles:
@@ -1131,19 +1131,19 @@ func _garage_menu() -> void:
 		var row := {"id": "rec", "plate": rec["plate"], "name": String(s["name"]), "color": rec["color"]}
 		match where:
 			"garage":
-				row["desc"] = "Stored here  ·  %s" % rec["plate"]
+				row["desc"] = tr("Stored here  ·  %s") % rec["plate"]
 				row["action"] = "Take out"
 				row["price"] = 0
 			"impound":
-				row["desc"] = "Towed here after an accident  ·  %s" % rec["plate"]
+				row["desc"] = tr("Towed here after an accident  ·  %s") % rec["plate"]
 				row["action"] = "Pay insurance $250"
 				row["price"] = 250
 			_:
-				row["desc"] = "Parked on the street  ·  %s" % rec["plate"]
+				row["desc"] = tr("Parked on the street  ·  %s") % rec["plate"]
 				row["action"] = "Deliver here $120"
 				row["price"] = 120
 		if s["body"] == VehicleSpecs.Body.BOAT:
-			row["desc"] = "Moored at the marina  ·  %s" % rec["plate"]
+			row["desc"] = tr("Moored at the marina  ·  %s") % rec["plate"]
 			row["disabled"] = true
 		if v != null and where == "street":
 			row["disabled"] = true
@@ -1181,7 +1181,7 @@ func _garage_menu() -> void:
 					rec2["yaw"] = spots[0][1]
 				rec2["where"] = "street"
 				rec2["health"] = 1000.0
-				main.hud.toast("%s is waiting outside" % String(it["name"]), "key-round")
+				main.hud.toast(tr("%s is waiting outside") % String(it["name"]), "key-round")
 				menu.close()
 				if _veh == null:
 					_exit()

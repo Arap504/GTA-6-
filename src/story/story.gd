@@ -59,7 +59,7 @@ static func contact_color(id: String) -> Color:
 
 
 static func initials(id: String) -> String:
-	var n := contact_name(id).replace("\"", "")
+	var n := Lang.t(contact_name(id)).replace("\"", "")
 	var parts := n.split(" ", false)
 	if parts.size() >= 2 and parts[0].ends_with("."):
 		parts.remove_at(0)

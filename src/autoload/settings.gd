@@ -36,6 +36,7 @@ var vibration := true
 var steering_mode := 0          # 0 = left stick, 1 = arrow buttons, 2 = tilt
 var controls_layout := {}       # action -> {"pos": Vector2 normalized centre, "size": float}
 var first_run := true
+var language := ""             # "en" / "tr"; empty: the device's language
 var device_name := ""
 
 var _dyn_scale := 0.72
@@ -50,6 +51,9 @@ func _ready() -> void:
 		preset = detect_initial_preset()
 		_take_preset_defaults()
 		first_run = true
+	if language == "":
+		language = Lang.device_default()
+	Lang.set_language(language)
 	apply()
 
 
@@ -78,6 +82,13 @@ func set_preset(p: int) -> void:
 	preset = clampi(p, 0, 3)
 	_take_preset_defaults()
 	apply()
+	save_settings()
+
+
+## Switches the interface language (saved).
+func set_language(c: String) -> void:
+	language = c
+	Lang.set_language(c)
 	save_settings()
 
 
@@ -154,6 +165,7 @@ func save_settings() -> void:
 	c.set_value("game", "auto_center", auto_center_cam)
 	c.set_value("game", "subtitles", subtitles)
 	c.set_value("game", "vibration", vibration)
+	c.set_value("game", "language", language)
 	c.set_value("hud", "scale", hud_scale)
 	c.set_value("hud", "opacity", hud_opacity)
 	c.set_value("hud", "minimap", minimap)
@@ -181,6 +193,7 @@ func load_settings() -> bool:
 	auto_center_cam = c.get_value("game", "auto_center", true)
 	subtitles = c.get_value("game", "subtitles", true)
 	vibration = c.get_value("game", "vibration", true)
+	language = c.get_value("game", "language", "")
 	hud_scale = c.get_value("hud", "scale", 1.0)
 	hud_opacity = c.get_value("hud", "opacity", 0.85)
 	minimap = c.get_value("hud", "minimap", true)

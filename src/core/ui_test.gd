@@ -3,7 +3,7 @@ extends Node
 ## Scripted UI test (argument ui=step,step,...): runs while the game may be paused, one step
 ## every ~1.6 s, with a screenshot before each next step. Steps:
 ##   phone:<app>  map  mapzoom:<z>  mapcat:<cat>  mapsel:<cat>  maproute  map3d  mappan:<dx>:<dy>
-##   gps:<cat>    photo  shoot  filter  close  edit  wait  taxi:<cat>  deliver
+##   gps:<cat>    photo  shoot  filter  close  edit  wait  taxi:<cat>  deliver  scroll:<px>  lang:<code>
 
 var steps: Array = []
 var out_dir := "user://shots"
@@ -51,6 +51,42 @@ func _capture() -> void:
 	printerr("saved ", path, " paused ", get_tree().paused, " gps ", g.active, " route ", g.route.size(), " rem ", int(g.remaining),
 		" next ", Gps.turn_text(g.next) if not g.next.is_empty() else "-", " in ", int(g.next_dist), " pos ", pl.global_position.round(), " cash ", Game.cash, " bank ", Game.bank)
 	_shot += 1
+	if Lang.is_tr():
+		scan_text(get_tree().root)
+
+
+static var _tr_words := {}
+
+
+## Every word used in the Turkish texts (so translated text is not reported).
+static func _known_tr_words() -> Dictionary:
+	if _tr_words.is_empty():
+		var rx := RegEx.create_from_string("[a-zçğıöşüâî]{2,}")
+		for v: String in LangTr.STRINGS.values():
+			for m in rx.search_all(v.to_lower()):
+				_tr_words[m.get_string()] = true
+	return _tr_words
+
+
+## Turkish test runs: lists visible text that looks like untranslated English (proper names excluded).
+static func scan_text(n: Node) -> void:
+	if n is CanvasItem and not (n as CanvasItem).is_visible_in_tree():
+		return
+	var t := ""
+	if n is Label:
+		t = (n as Label).text
+	elif n is Button:
+		t = (n as Button).text
+	if t != "" and String(TranslationServer.translate(t)) == t:
+		var words := RegEx.create_from_string("[A-Za-zçğıöşüâîÇĞİÖŞÜÂÎ]+")
+		var known := _known_tr_words()
+		for m in words.search_all(t):
+			var w := m.get_string()
+			if w.length() >= 3 and w == w.to_lower() and not known.has(w):
+				printerr("untranslated? ", n.get_path(), "  \"", t.replace("\n", " / "), "\"")
+				break
+	for c in n.get_children():
+		scan_text(c)
 
 
 func _run(st: String) -> void:
@@ -120,3 +156,10 @@ func _run(st: String) -> void:
 			Controls.release(arg)
 		"wait":
 			pass
+		"lang":
+			Lang.set_language(arg)   # live switch, as the Settings row does (not saved)
+		"scroll":
+			# scrolls every visible scroll list (phone apps, menus) to the given offset
+			for sc: Node in get_tree().root.find_children("*", "ScrollContainer", true, false):
+				if (sc as ScrollContainer).is_visible_in_tree():
+					(sc as ScrollContainer).scroll_vertical = int(arg)

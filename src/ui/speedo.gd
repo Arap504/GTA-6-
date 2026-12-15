@@ -42,7 +42,7 @@ func _draw() -> void:
 	var txt := str(int(round(_speed)))
 	draw_string(ft, Vector2(20, 84), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 60, UiTheme.TEXT)
 	var tw := ft.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 60).x
-	draw_string(fs, Vector2(28 + tw, 82), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.TEXT_DIM)
+	draw_string(fs, Vector2(28 + tw, 82), tr("KM/H"), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.TEXT_DIM)
 	var g := "R" if v.gear < 0 else ("N" if v.gear == 0 else str(v.gear))
 	if v.kind == VehicleSpecs.Body.BOAT:
 		g = "R" if v.gear < 0 else "F"
@@ -55,6 +55,6 @@ func _draw() -> void:
 	draw_rect(Rect2(20, 100, w - 104, 5), Color(1, 1, 1, 0.12))
 	draw_rect(Rect2(20, 100, (w - 104) * hp, 5), Color(0.36, 0.86, 0.46).lerp(UiTheme.DANGER, 1.0 - hp))
 	if v.siren_on:
-		draw_string(fs, Vector2(w - 150, 84), "SIREN", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.DANGER)
+		draw_string(fs, Vector2(w - 150, 84), tr("SIREN"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.DANGER)
 	elif v.lights_on:
-		draw_string(fs, Vector2(w - 150, 84), "LIGHTS", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.ACCENT)
+		draw_string(fs, Vector2(w - 150, 84), tr("LIGHTS"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.ACCENT)

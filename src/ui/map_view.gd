@@ -335,7 +335,7 @@ func _show_categories() -> void:
 	filter = ""
 	var p := _player_pos()
 	if gps != null and gps.active:
-		_side_list.add_child(_row("navigation", ROUTE_COL, gps.target_name, "Route  ·  " + Gps.dist_text(gps.remaining),
+		_side_list.add_child(_row("navigation", ROUTE_COL, gps.target_name, tr("Route") + "  ·  " + Gps.dist_text(gps.remaining),
 			func() -> void: _focus(gps.target), true))
 	for cat: String in LIST_CATS:
 		var arr := _places_of(cat)
@@ -344,7 +344,7 @@ func _show_categories() -> void:
 		var near: Dictionary = arr[0]
 		var d := (near["pos"] as Vector3).distance_to(p)
 		var c := cat
-		var sub := "%d  ·  nearest %s" % [arr.size(), Gps.dist_text(d)] if arr.size() > 1 else "%s  ·  %s" % [String(near["name"]), Gps.dist_text(d)]
+		var sub := tr("%d  ·  nearest %s") % [arr.size(), Gps.dist_text(d)] if arr.size() > 1 else "%s  ·  %s" % [tr(String(near["name"])), Gps.dist_text(d)]
 		_side_list.add_child(_row(MapData.cat_icon(cat), MapData.cat_color(cat), MapData.cat_name(cat), sub,
 			func() -> void: _show_cat(c)))
 
@@ -418,7 +418,7 @@ func _update_info() -> void:
 		if cat == "property":
 			var bid: int = sel["bid"]
 			if bid >= 0:
-				extra = "  ·  for sale " + Game.money_str(map.city.buildings[bid].price)
+				extra = "  ·  " + tr("for sale %s") % Game.money_str(map.city.buildings[bid].price)
 		_info_sub.text = "%s  ·  %s  ·  %s%s" % [MapData.cat_name(cat), map.district_name(sel["pos"]),
 			Gps.dist_text((sel["pos"] as Vector3).distance_to(p)), extra]
 		_info_go.visible = true
@@ -429,7 +429,7 @@ func _update_info() -> void:
 		_info_icon.texture = _icon("navigation")
 		_info_icon.modulate = ROUTE_COL
 		_info_title.text = gps.target_name
-		_info_sub.text = "%s  ·  %s to go" % [map.district_name(gps.target), Gps.dist_text(gps.remaining)]
+		_info_sub.text = tr("%s  ·  %s to go") % [map.district_name(gps.target), Gps.dist_text(gps.remaining)]
 		_info_go.visible = false
 		_info_clear.visible = true
 		return
@@ -639,7 +639,7 @@ func _tap(s: Vector2) -> void:
 	if w == Vector3.INF or gps == null:
 		return
 	sel = {}
-	gps.set_target(w, "Waypoint")
+	gps.set_target(w, "Waypoint")   # translated where shown
 	_update_info()
 	if filter == "":
 		_show_categories()
@@ -831,7 +831,8 @@ func _draw_labels(vs: Vector2) -> void:
 	if mode3d or zoom < 2.2:
 		for dl: Array in map.district_labels:
 			var q := _w2s(dl[1])
-			var txt := String(dl[0]).to_upper()
+			var dn := String(dl[0])
+			var txt := Lang.upper(tr(dn)) if tr(dn) != dn else dn.to_upper()
 			var fs := int(clampf(12.0 + zoom * 11.0, 17.0, 30.0)) if not mode3d else 24
 			var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			var o := q - Vector2(w * 0.5, 0)

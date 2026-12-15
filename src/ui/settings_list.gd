@@ -16,6 +16,11 @@ func _ready() -> void:
 func build() -> void:
 	for c in get_children():
 		c.queue_free()
+	_section("Language")
+	var _lang := func(v: int) -> void:
+		Settings.set_language(Lang.CODES[v])
+		build.call_deferred()
+	_choice("Language  ·  Dil", Lang.NAMES, Lang.index(), _lang)
 	_section("Graphics")
 	var _preset := func(v: int) -> void:
 		Settings.set_preset(v)
@@ -85,7 +90,7 @@ func build() -> void:
 			_save()
 		_slider(String(a[0]), 0.0, 1.0, 0.05, float(Settings.get(key)), _vol, true)
 	_section("Device")
-	_note("%s\n%s renderer" % [Settings.device_name, RenderingServer.get_current_rendering_driver_name().capitalize()])
+	_note(tr("%s\n%s renderer") % [Settings.device_name, RenderingServer.get_current_rendering_driver_name().capitalize()])
 
 
 func _save() -> void:
@@ -94,7 +99,7 @@ func _save() -> void:
 
 
 func _section(t: String) -> void:
-	var l := UiTheme.label(t.to_upper(), 15, UiTheme.ACCENT, UiTheme.font_bold)
+	var l := UiTheme.label(Lang.upper(tr(t)), 15, UiTheme.ACCENT, UiTheme.font_bold)
 	l.custom_minimum_size = Vector2(0, 34)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	add_child(l)
@@ -121,6 +126,7 @@ func _toggle(t: String, on: bool, cb: Callable) -> void:
 	c.add_theme_font_size_override("font_size", 18)
 	c.add_theme_font_override("font", UiTheme.font_semi)
 	c.custom_minimum_size = Vector2(0, 44)
+	c.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	c.toggled.connect(cb)
 	p.add_child(c)
 
@@ -131,8 +137,17 @@ func _choice(t: String, opts: Array, cur: int, cb: Callable) -> void:
 	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
 	v.add_child(UiTheme.label(t, 18, UiTheme.TEXT, UiTheme.font_semi))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 6)
+	# four options do not fit side by side on the phone: two rows of two
+	var h: Container
+	if narrow and opts.size() > 3:
+		var g := GridContainer.new()
+		g.columns = 2
+		g.add_theme_constant_override("h_separation", 6)
+		g.add_theme_constant_override("v_separation", 6)
+		h = g
+	else:
+		h = HBoxContainer.new()
+		h.add_theme_constant_override("separation", 6)
 	v.add_child(h)
 	var group := ButtonGroup.new()
 	for i in opts.size():
@@ -144,6 +159,8 @@ func _choice(t: String, opts: Array, cur: int, cb: Callable) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 46)
 		b.add_theme_font_size_override("font_size", 17)
+		b.clip_text = true   # long (translated) options must not widen the list
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var idx := i
 		b.pressed.connect(func() -> void: cb.call(idx))
 		h.add_child(b)
@@ -158,6 +175,7 @@ func _slider(t: String, lo: float, hi: float, step: float, cur: float, cb: Calla
 	v.add_child(h)
 	var l := UiTheme.label(t, 18, UiTheme.TEXT, UiTheme.font_semi)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	h.add_child(l)
 	var val := UiTheme.label("", 18, UiTheme.ACCENT, UiTheme.font_title)
 	h.add_child(val)
@@ -182,5 +200,6 @@ func _button(t: String, icon: String, cb: Callable) -> void:
 	b.icon = UiTheme.icon(icon)
 	b.add_theme_constant_override("icon_max_width", 22)
 	b.custom_minimum_size = Vector2(0, 54)
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.pressed.connect(cb)
 	add_child(b)

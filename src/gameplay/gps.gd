@@ -100,7 +100,7 @@ func _process(dt: float) -> void:
 	if Vector2(p.x - target.x, p.z - target.z).length() < arrive_r or (remaining < arrive_r * 0.6 and route.size() > 1):
 		var n := target_name
 		clear()
-		Game.notify.emit("Arrived  ·  " + n, "map-pin")
+		Game.notify.emit(tr("Arrived") + "  ·  " + tr(n), "map-pin")
 		arrived.emit(n)
 		return
 	if _off_t > 1.2 and _cool <= 0.0:
@@ -427,7 +427,7 @@ func _bend(pts: PackedVector3Array, acc: PackedFloat32Array, i: int) -> float:
 # ------------------------------------------------------------------ text
 static func dist_text(m: float) -> String:
 	if m >= 1000.0:
-		return "%.1f km" % (m / 1000.0)
+		return Lang.dec("%.1f km" % (m / 1000.0))
 	if m >= 100.0:
 		return "%d m" % (int(m / 10.0) * 10)
 	return "%d m" % maxi(0, int(m))
@@ -450,16 +450,16 @@ static func turn_text(tr: Dictionary) -> String:
 	var st := String(tr.get("street", ""))
 	match int(tr.get("turn", Turn.CONTINUE)):
 		Turn.LEFT:
-			return "Turn left onto " + st if st != "" else "Turn left"
+			return Lang.t("Turn left onto %s") % st if st != "" else Lang.t("Turn left")
 		Turn.RIGHT:
-			return "Turn right onto " + st if st != "" else "Turn right"
+			return Lang.t("Turn right onto %s") % st if st != "" else Lang.t("Turn right")
 		Turn.UTURN:
-			return "Make a U-turn"
+			return Lang.t("Make a U-turn")
 		Turn.ARRIVE:
-			return "Arrive at " + st
+			return Lang.t("Arrive at %s") % Lang.t(st)
 		Turn.START:
-			return "Head along " + st
-	return "Continue onto " + st if st != "" else "Continue"
+			return Lang.t("Head along %s") % st
+	return Lang.t("Continue onto %s") % st if st != "" else Lang.t("Continue")
 
 
 # ------------------------------------------------------------------ world marker

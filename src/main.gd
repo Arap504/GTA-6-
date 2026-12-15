@@ -105,6 +105,8 @@ func _ready() -> void:
 			set_meta("test_cash", int(a.substr(5)))
 		elif a.begins_with("ui="):
 			_ui_steps = Array(a.substr(3).split(","))
+		elif a.begins_with("lang="):
+			Lang.set_language(a.substr(5))   # tests only: not saved to the settings file
 	Mats.init()
 	cam = CamRig.new()
 	add_child(cam)
@@ -544,6 +546,8 @@ func _auto_interior(dt: float) -> void:
 		DirAccess.make_dir_recursive_absolute(_out_dir)
 		var path := "%s/int_%02d.png" % [_out_dir, _auto_shots]
 		get_viewport().get_texture().get_image().save_png(path)
+		if Lang.is_tr():
+			UiTest.scan_text(get_tree().root)
 		var it: Interior = interiors.current
 		printerr("saved ", path, " pos ", player.global_position, " st ", player.state, " in ", it.title if it else "-", " layout ", it.layout if it else "-",
 			" pts ", it.points.size() if it else 0, " npcs ", it.spots.size() if it else 0, " cash ", Game.cash, " bank ", Game.bank,

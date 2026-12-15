@@ -68,7 +68,7 @@ func add_money(amount: int, reason := "") -> void:
 	_log(amount, reason if reason != "" else ("Cash received" if amount >= 0 else "Cash paid"), "in" if amount >= 0 else "out")
 	money_changed.emit(cash, bank)
 	if reason != "":
-		notify.emit(("+$%s  %s" if amount >= 0 else "-$%s  %s") % [_fmt(absi(amount)), reason], "banknote")
+		notify.emit(("+$%s  %s" if amount >= 0 else "-$%s  %s") % [_fmt(absi(amount)), tr(reason)], "banknote")
 
 
 ## Pays with cash first, then the bank card. Returns false when the player cannot afford it.
@@ -83,7 +83,7 @@ func spend(amount: int, reason := "") -> bool:
 	_log(-amount, reason if reason != "" else "Purchase", "out")
 	money_changed.emit(cash, bank)
 	if reason != "":
-		notify.emit("-$%s  %s" % [_fmt(amount), reason], "credit-card")
+		notify.emit("-$%s  %s" % [_fmt(amount), tr(reason)], "credit-card")
 	return true
 
 
@@ -132,7 +132,7 @@ func add_message(from: String, text: String) -> void:
 	messages.push_front({"from": from, "text": text, "time": t, "read": false})
 	if messages.size() > 60:
 		messages.resize(60)
-	notify.emit("New message from %s" % Story.contact_name(from), "message-circle")
+	notify.emit(tr("New message from %s") % tr(Story.contact_name(from)), "message-circle")
 
 
 func unread_count() -> int:

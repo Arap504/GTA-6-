@@ -225,6 +225,7 @@ func _ready() -> void:
 	Game.money_changed.connect(_on_money)
 	Game.notify.connect(toast)
 	_on_money(Game.cash, Game.bank)
+	Lang.changed.connect(func() -> void: _on_money(Game.cash, Game.bank))   # "Bank" label
 
 
 func _bar(c: Color) -> HudBar:
@@ -266,7 +267,7 @@ class HudBar extends Control:
 
 func _on_money(c: int, b: int) -> void:
 	lbl_cash.text = Game.money_str(c)
-	lbl_bank.text = "Bank " + Game.money_str(b)
+	lbl_bank.text = tr("Bank %s") % Game.money_str(b)
 
 
 func toast(text: String, icon := "info") -> void:
@@ -524,17 +525,17 @@ func _process(delta: float) -> void:
 			if pl.state == Player.St.GROUND and Game.vehicles and not pl.indoors:
 				var v := Game.vehicles.find_enterable(pl.global_position, Player.ENTER_REACH)
 				if v:
-					txt = ("Get on " if v.kind == VehicleSpecs.Body.BIKE else "Enter ") + String(v.spec.get("name", "vehicle"))
+					txt = (tr("Get on %s") if v.kind == VehicleSpecs.Body.BIKE else tr("Enter %s")) % String(v.spec.get("name", "vehicle"))
 			if interact_text != "":
-				txt = interact_text if txt == "" else interact_text + "\n" + txt
+				txt = tr(interact_text) if txt == "" else tr(interact_text) + "\n" + txt
 			if txt != "" or prompt_panel.visible:
 				prompt(txt)   # also follows the route panel showing / hiding above it
 	lbl_fps.visible = Settings.show_fps
 	if lbl_fps.visible:
 		var dc := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 		var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
-		lbl_fps.text = "%d FPS  %.0f%%  %s\n%d draws  %dk tris" % [Engine.get_frames_per_second(), Settings.current_scale() * 100.0,
-			Settings.PRESET_NAMES[Settings.preset], dc, prims / 1000]
+		lbl_fps.text = tr("%d FPS  %.0f%%  %s\n%d draws  %dk tris") % [Engine.get_frames_per_second(), Settings.current_scale() * 100.0,
+			tr(Settings.PRESET_NAMES[Settings.preset]), dc, prims / 1000]
 	_update_nav()
 	if _sub_t > 0.0:
 		_sub_t -= delta
@@ -558,11 +559,11 @@ func _update_nav() -> void:
 	if nx.is_empty():
 		_nav_icon.texture = UiTheme.icon("navigation")
 		_nav_dist.text = Gps.dist_text(g.remaining)
-		_nav_text.text = g.target_name
+		_nav_text.text = g.target_name   # a key or a proper name: the label translates it
 		_nav_sub.text = ""
 		return
 	var t := int(nx["turn"])
 	_nav_icon.texture = UiTheme.icon(Gps.turn_icon(t))
 	_nav_dist.text = Gps.dist_text(g.next_dist)
 	_nav_text.text = Gps.turn_text(nx)
-	_nav_sub.text = "%s  ·  %s" % [g.target_name, Gps.dist_text(g.remaining)] if t != Gps.Turn.ARRIVE else Gps.dist_text(g.remaining)
+	_nav_sub.text = "%s  ·  %s" % [tr(g.target_name), Gps.dist_text(g.remaining)] if t != Gps.Turn.ARRIVE else Gps.dist_text(g.remaining)

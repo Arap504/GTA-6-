@@ -258,7 +258,7 @@ func take_photo() -> void:
 	Game.stats["photos"] = int(Game.stats.get("photos", 0)) + 1
 	Game.notify.emit("Photo saved to your gallery", "camera")
 	if Game.main and Game.main.hud:
-		Game.main.hud.toast("Photo saved  ·  " + path.get_file(), "camera")
+		Game.main.hud.toast(tr("Photo saved") + "  ·  " + path.get_file(), "camera")
 	_busy = false
 
 
