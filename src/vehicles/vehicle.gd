@@ -732,10 +732,10 @@ func _detect_impact(st: PhysicsDirectBodyState3D, xf: Transform3D, lv: Vector3) 
 	if best <= 0.0:
 		var dir := xf.basis.transposed() * (-dvv.normalized())
 		lp = center_of_mass + dir * model.half_ext
-	_impacts.append([dv, lp, other])
+	_impacts.append([dv, lp, other, _prev_v])
 
 
-func _apply_impact(dv: float, lp: Vector3, other: Object) -> void:
+func _apply_impact(dv: float, lp: Vector3, other: Object, pre_v := Vector3.ZERO) -> void:
 	if other is Vehicle:
 		last_hit_by = (other as Vehicle).driver
 	crashed.emit(self, dv)
@@ -749,6 +749,16 @@ func _apply_impact(dv: float, lp: Vector3, other: Object) -> void:
 	_add_dent(lp, clampf(sev * 0.016, 0.015, 0.17))
 	Audio.play_at("crash", global_position, clampf(sev / 12.0, 0.2, 1.0))
 	if is_player:
+		if other is Vehicle and dv > 6.0:
+			# ramming someone (our fault: we drove into them) in front of the police;
+			# police cars are judged by the police themselves
+			var ov := other as Vehicle
+			if not ov.wrecked and not ov.spec.get("siren", false):
+				var dir := ov.global_position - global_position
+				dir.y = 0.0
+				dir = dir.normalized()
+				if pre_v.dot(dir) > -ov._prev_v.dot(dir) + 2.0:
+					Game.crime.emit("reckless", global_position, 1)
 		if Game.main and Game.main.cam:
 			Game.main.cam.shake = minf(1.0, sev * 0.09)
 		if Settings.vibration:
@@ -758,6 +768,19 @@ func _apply_impact(dv: float, lp: Vector3, other: Object) -> void:
 	if kind == BIKE and dv > 9.0 and driver != null and driver.has_method("eject_from_vehicle"):
 		driver.eject_from_vehicle(linear_velocity)
 	if health <= 0.0 and burn_t < 0.0 and not wrecked:
+		_start_fire()
+
+
+## A bullet hit at world point p: body damage, a small dent, maybe a fire once it is shot up.
+func bullet_hit(p: Vector3, amount: float) -> void:
+	if wrecked:
+		return
+	health -= amount
+	var lp := global_transform.affine_inverse() * p
+	if randf() < 0.35:
+		_add_dent(lp, 0.02)
+	Audio.play_at("bullet_metal", p, 0.6)
+	if health <= 0.0 and burn_t < 0.0:
 		_start_fire()
 
 
@@ -875,7 +898,7 @@ func _physics_process(dt: float) -> void:
 		var q := _impacts.duplicate()
 		_impacts.clear()
 		for imp: Array in q:
-			_apply_impact(imp[0], imp[1], imp[2])
+			_apply_impact(imp[0], imp[1], imp[2], imp[3])
 	if driver != null and sleeping:
 		sleeping = false
 	if sleeping or freeze:

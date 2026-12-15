@@ -44,6 +44,7 @@ var wanted := 0
 var vehicles: VehicleManager
 var traffic: Node
 var peds: Node
+var police: Node
 
 
 func _process(delta: float) -> void:

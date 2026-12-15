@@ -42,6 +42,7 @@ var _shape: CollisionShape3D
 var _seq := {}
 var seat := 0
 var veh_cam := 0              # 0 chase, 1 far chase, 2 cockpit
+var _stun_t := 0.0
 
 
 func _ready() -> void:
@@ -90,7 +91,15 @@ func _physics_process(dt: float) -> void:
 			if not _seq.is_empty():
 				_seq_tick(dt)
 			return
-		St.SIT, St.DOWN:
+		St.SIT:
+			return
+		St.DOWN:
+			# stunned (taser, knocked over): back on the feet after a moment, unless dead
+			if _stun_t > 0.0 and health > 0.0:
+				_stun_t -= dt
+				if _stun_t <= 0.0:
+					state = St.GROUND
+					model.play("idle", 0.4)
 			return
 	if controllable and Controls.consume("enter") and state != St.SWIM:
 		if try_enter_vehicle():
@@ -234,16 +243,65 @@ func _animate(spd: float, grounded: bool) -> void:
 
 
 func damage(amount: float, _source := "") -> void:
-	if state == St.DOWN:
+	if health <= 0.0:
 		return
 	var a := minf(armor, amount * 0.7)
 	armor -= a
 	health = maxf(0.0, health - (amount - a))
 	health_changed.emit(health)
 	if health <= 0.0:
-		state = St.DOWN
-		model.play("knocked", 0.2)
+		controllable = false
+		_stun_t = 0.0
+		if state != St.VEHICLE:
+			# (in a car the body stays slumped in the seat)
+			state = St.DOWN
+			velocity = Vector3.ZERO
+			model.play("knocked", 0.2)
 		died.emit()
+
+
+## Knocked down for t seconds (taser hit).
+func stun(t: float) -> void:
+	if state != St.GROUND and state != St.AIR:
+		return
+	state = St.DOWN
+	velocity = Vector3.ZERO
+	_stun_t = t
+	model.play("knocked", 0.15)
+	damage(2.0, "taser")
+
+
+## Back on the feet at p (after an arrest or a hospital stay). With `hold` the player hangs there
+## without gravity while the world streams in.
+func respawn_at(p: Vector3, yaw: float, hold := false) -> void:
+	var v := vehicle
+	if v != null and is_instance_valid(v):
+		v.is_player = true
+		_release_vehicle(v)
+	vehicle = null
+	_seq = {}
+	_stun_t = 0.0
+	heal()
+	stamina = 100.0
+	set_collision_enabled(true)
+	teleport(p, yaw)
+	model.play("idle", 0.05)
+	model.reset_physics_interpolation()
+	if hold:
+		state = St.SCRIPTED
+		controllable = false
+	else:
+		state = St.GROUND
+		controllable = true
+		Controls.context = "foot"
+		Controls.release_all()
+	if cam:
+		cam.target = self
+		var exl: Array[RID] = [get_rid()]
+		cam.exclude = exl
+		cam.set_mode(CamRig.Mode.FOOT)
+		cam.yaw = yaw
+		cam.camera.near = 0.1
 
 
 func heal(full := true) -> void:
@@ -282,6 +340,8 @@ func try_enter_vehicle() -> bool:
 		v = Game.traffic.take_near(global_position, ENTER_REACH * 0.6)
 	if v == null:
 		return false
+	if v.spec.get("siren", false) and not v.owned:
+		Game.crime.emit("car_theft", v.global_position, 1)
 	enter_vehicle(v, 0)
 	return true
 

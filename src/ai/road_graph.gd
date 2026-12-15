@@ -42,6 +42,8 @@ var right_lane := PackedInt32Array()    # same direction neighbour towards the k
 var reverse := PackedInt32Array()       # road lanes: inner lane of the opposite direction (-1 none)
 var n_road := 0
 var chunk_lanes := {}                   # Vector2i -> PackedInt32Array of road lanes
+var dir_lanes := {}                     # edge * 2 + (1 when heading to edge_b) -> lanes, inner first
+var edge_len := PackedFloat32Array()    # length of every city edge (route costs)
 var node_in: Array[PackedInt32Array] = []   # road lanes ending at each node
 
 # ---- pedestrian network: points on the sidewalks (corners of every block side) joined by
@@ -130,6 +132,15 @@ func build(p_city: CityData, cb: ChunkBuilder) -> void:
 			reverse[first[0]] = first[1]
 			reverse[first[1]] = first[0]
 	n_road = pts.size()
+	for l in n_road:
+		var key := edge[l] * 2 + (1 if node[l] == city.edge_b[edge[l]] else 0)
+		var arr: PackedInt32Array = dir_lanes.get(key, PackedInt32Array())
+		arr.append(l)
+		dir_lanes[key] = arr
+	edge_len.resize(ne)
+	for e in ne:
+		var C := _cumulate(city.edge_pts[e])
+		edge_len[e] = C[C.size() - 1] if C.size() > 0 else 1.0
 	# ---------------- opposing approaches
 	for l in n_road:
 		var ops := PackedInt32Array()
@@ -395,6 +406,174 @@ func nearest_lane(p: Vector3, max_d := 12.0, dir := Vector3.ZERO) -> Array:
 						bd = d
 						best = [l, C[k] + ab.length() * t, d]
 	return best
+
+
+# ------------------------------------------------------------------ routing (police, GPS)
+## Junction nearest to p (searches the surrounding chunks), or -1.
+func nearest_node(p: Vector3) -> int:
+	var c := CityData.chunk_of(p.x, p.z)
+	var best := -1
+	var bd := 1e18
+	for r in 3:
+		for dz in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dz)) != r:
+					continue
+				for n: int in city.chunk_nodes.get(c + Vector2i(dx, dz), PackedInt32Array()):
+					var d := city.node_pos[n].distance_squared_to(p)
+					if d < bd:
+						bd = d
+						best = n
+		if best >= 0:
+			return best
+	return best
+
+
+## Other end of edge e seen from node n.
+func other_end(e: int, n: int) -> int:
+	return city.edge_b[e] if city.edge_a[e] == n else city.edge_a[e]
+
+
+## Shortest junction sequence from a to b (A* on the street graph), empty when unreachable.
+func node_route(a: int, b: int, max_expand := 900) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if a < 0 or b < 0:
+		return out
+	if a == b:
+		out.append(a)
+		return out
+	var goal := city.node_pos[b]
+	var g := {a: 0.0}
+	var prev := {}
+	var open_n := PackedInt32Array([a])
+	var open_f := PackedFloat32Array([city.node_pos[a].distance_to(goal)])
+	var closed := {}
+	var expanded := 0
+	while not open_n.is_empty() and expanded < max_expand:
+		var bi := 0
+		for i in range(1, open_f.size()):
+			if open_f[i] < open_f[bi]:
+				bi = i
+		var n := open_n[bi]
+		open_n.remove_at(bi)
+		open_f.remove_at(bi)
+		if closed.has(n):
+			continue
+		closed[n] = true
+		expanded += 1
+		if n == b:
+			var k := b
+			while k != a:
+				out.append(k)
+				k = prev[k]
+			out.append(a)
+			out.reverse()
+			return out
+		var gn: float = g[n]
+		for e: int in city.node_edges[n]:
+			var m := other_end(e, n)
+			if closed.has(m):
+				continue
+			var ng := gn + edge_len[e]
+			if ng < float(g.get(m, 1e18)):
+				g[m] = ng
+				prev[m] = n
+				open_n.append(m)
+				open_f.append(ng + city.node_pos[m].distance_to(goal))
+	return out
+
+
+## Lane of edge e running towards node `to` (idx 0 = next to the centre line), or -1.
+func edge_lane(e: int, to: int, inner := true) -> int:
+	var arr: PackedInt32Array = dir_lanes.get(e * 2 + (1 if city.edge_b[e] == to else 0), PackedInt32Array())
+	if arr.is_empty():
+		return -1
+	return arr[0] if inner else arr[arr.size() - 1]
+
+
+## Road edge connecting junctions a and b, or -1.
+func edge_between(a: int, b: int) -> int:
+	for e: int in city.node_edges[a]:
+		if other_end(e, a) == b:
+			return e
+	return -1
+
+
+## Driving line from `from` (heading `fwd`) to `to` along the streets: the rest of the current lane,
+## then the inner lanes of the junction route, ending at the target. Empty when no road is near.
+func drive_path(from: Vector3, fwd: Vector3, to: Vector3, inner := true) -> PackedVector3Array:
+	var path := PackedVector3Array()
+	var start := nearest_lane(from, 26.0, fwd)
+	if start.is_empty():
+		start = nearest_lane(from, 26.0)
+	if start.is_empty():
+		return path
+	var l0: int = start[0]
+	var s0: float = start[1]
+	var tl := nearest_lane(to, 40.0)
+	var n_from := node[l0]
+	var n_goal := -1
+	var t_edge := -1
+	if not tl.is_empty():
+		t_edge = edge[tl[0]]
+		# finish through whichever end of the target's street is closer to us
+		var ea := city.edge_a[t_edge]
+		var eb := city.edge_b[t_edge]
+		n_goal = ea if city.node_pos[ea].distance_to(from) < city.node_pos[eb].distance_to(from) else eb
+	else:
+		n_goal = nearest_node(to)
+	# rest of the current lane
+	var P: PackedVector3Array = pts[l0]
+	var C: PackedFloat32Array = cum[l0]
+	path.append(point(l0, s0))
+	for k in P.size():
+		if C[k] > s0 + 1.0:
+			path.append(P[k])
+	if t_edge >= 0 and edge[l0] == t_edge:
+		# already on the target street: drive straight at it
+		path.append(to)
+		return path
+	var route := node_route(n_from, n_goal)
+	if route.is_empty():
+		path.append(to)
+		return path
+	for i in route.size() - 1:
+		var e := edge_between(route[i], route[i + 1])
+		if e < 0:
+			continue
+		var l := edge_lane(e, route[i + 1], inner)
+		if l < 0:
+			continue
+		path.append_array(pts[l])
+	# along the target street up to the target
+	if t_edge >= 0:
+		var lt := edge_lane(t_edge, other_end(t_edge, n_goal), inner)
+		if lt >= 0:
+			var tp := nearest_on_lane(lt, to)
+			var Q: PackedVector3Array = pts[lt]
+			var QC: PackedFloat32Array = cum[lt]
+			for k in Q.size():
+				if QC[k] < tp - 1.0:
+					path.append(Q[k])
+	path.append(to)
+	return path
+
+
+## Arc length of the point of lane l closest to p.
+func nearest_on_lane(l: int, p: Vector3) -> float:
+	var P: PackedVector3Array = pts[l]
+	var C: PackedFloat32Array = cum[l]
+	var bd := 1e18
+	var bs := 0.0
+	for k in P.size() - 1:
+		var a := P[k]
+		var ab := P[k + 1] - a
+		var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+		var d := (a + ab * t).distance_squared_to(p)
+		if d < bd:
+			bd = d
+			bs = C[k] + ab.length() * t
+	return bs
 
 
 # ------------------------------------------------------------------ pedestrian network

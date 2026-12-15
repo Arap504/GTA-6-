@@ -74,7 +74,7 @@ lights_and_shadows/positional_shadow/atlas_size=1024
 lights_and_shadows/positional_shadow/atlas_size.mobile=1024
 environment/defaults/default_clear_color=Color(0.45, 0.55, 0.68, 1)
 anti_aliasing/screen_space_roughness_limiter/enabled=false
-limits/global_shader_variables/buffer_size=4096
+limits/global_shader_variables/buffer_size=16384
 
 [shader_globals]
 

@@ -1435,6 +1435,39 @@ func road_obstacles(traffic: Traffic, focus: Vector3, r: float) -> void:
 		traffic.add_obstacle(P.pos, f, 0.35 if P.st != St.DOWN else 0.9, 0.35, P.vel, true)
 
 
+## Public: a crime happened at `at`. The nearest bystander within r (if any) saw it; a calm one
+## stops and phones the police. Returns whether anybody saw it.
+func witness(at: Vector3, r: float) -> bool:
+	var best: Ped = null
+	var bd := r
+	for P in peds:
+		if P.dead or P.st == St.AIR or P.st == St.DOWN or P.st == St.GETUP:
+			continue
+		var d := P.pos.distance_to(at)
+		if d < bd:
+			bd = d
+			best = P
+	if best == null:
+		return false
+	var P := best
+	if P.st != St.FLEE and P.st != St.COWER and P.st != St.DODGE:
+		_release_spot(P)
+		if P.partner != null:
+			P.partner.partner = null
+			P.partner = null
+		P.st = St.ACT
+		P.act = Act.PHONE
+		P.timer = _rng.randf_range(6.0, 9.0)
+		P.vel = Vector3.ZERO
+		var to := at - P.pos
+		P.yaw = atan2(-to.x, -to.z)
+		if P.props & Crowd.PROP_PHONE == 0:
+			P.props |= Crowd.PROP_PHONE
+			P.col.a = float(int(P.col.a) % 16 + 16 * P.props)
+		_set_clip(P, Crowd.C.PHONE_TALK, 0.3)
+	return true
+
+
 ## A driver who got out of (or was pulled from) a car runs away from `danger`.
 func spawn_fleeing(look: Dictionary, pos: Vector3, danger: Vector3) -> void:
 	if looks.is_empty():

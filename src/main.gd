@@ -45,6 +45,12 @@ var _tt_corner := Vector3.ZERO
 var _tt_car: Vehicle
 var _no_peds := false
 var peds: Peds
+var police: Police
+var _cop_looks: Array[Dictionary] = []
+var _police_test := false
+var _pt_path := PackedVector3Array()
+var _hcam: Camera3D
+var _pt_i := 0
 var _tt_node := -1
 var _tt_log := 0.0
 var _drive_test := false
@@ -74,6 +80,8 @@ func _ready() -> void:
 			_peds_test = true
 		elif a == "nopeds":
 			_no_peds = true
+		elif a == "police":
+			_police_test = true
 		elif a == "drive":
 			_drive_test = true
 		elif a.begins_with("veh="):
@@ -195,6 +203,7 @@ func start_game() -> void:
 	_veh_task = VehicleMesh.prewarm(Array(VehicleSpecs.ids()))
 	if _graph == null and _ai_task < 0:
 		_looks = Traffic.make_looks(14)
+		_cop_looks = Police.make_looks()
 		CharModel.material()
 		var cb := streamer.cb
 		_ai_task = WorkerThreadPool.add_task(func() -> void:
@@ -205,6 +214,7 @@ func start_game() -> void:
 			_spots = Traffic.park_spots(city)
 			var t2 := Time.get_ticks_msec()
 			Traffic.prebake(_looks)
+			Police.prebake(_cop_looks)
 			var t3 := Time.get_ticks_msec()
 			Crowd.build_anim()
 			for lk in _looks:
@@ -245,12 +255,17 @@ func _place_player() -> void:
 func _start_ai() -> void:
 	if traffic == null and _graph != null and not _no_traffic:
 		traffic = Traffic.new()
+		traffic.cop_looks = _cop_looks
 		add_child(traffic)
 		traffic.setup(_graph, _looks, _spots)
 	if peds == null and _graph != null and not _no_peds:
 		peds = Peds.new()
 		add_child(peds)
 		peds.setup(_graph, city, _looks)
+	if police == null and _graph != null:
+		police = Police.new()
+		add_child(police)
+		police.setup(_graph, city, _cop_looks)
 
 
 ## Starter vehicles parked along the kerb near the spawn point, plus a boat at the marina.
@@ -353,6 +368,9 @@ func _auto_test(dt: float) -> void:
 	if _peds_test:
 		_auto_peds(dt)
 		return
+	if _police_test:
+		_auto_police(dt)
+		return
 	_auto_t += dt
 	var t := _auto_t
 	var mv := Vector2.ZERO
@@ -379,6 +397,141 @@ func _auto_test(dt: float) -> void:
 	if _autoplay > 0.0 and t > _autoplay:
 		printerr("autoplay done")
 		get_tree().quit()
+
+
+## Police test. In a car (default): get three stars, flee along the streets for ~40 s (units,
+## helicopter, roadblocks), then stop and wait for the arrest and the release at the station.
+## With "foot": one star on foot, keep walking until officers catch up.
+func _auto_police(dt: float) -> void:
+	_auto_t += dt
+	var t := _auto_t
+	var foot := _args_has("foot")
+	Controls.touch_throttle = 0.0
+	Controls.touch_brake = 0.0
+	Controls.touch_steer = 0.0
+	Controls.touch_move = Vector2.ZERO
+	if _once("setup", 0.5):
+		if _args_has("night"):
+			wenv.set_time(22.5)
+		if not foot:
+			# middle of a free inner lane of a long street near the player
+			var l := -1
+			var bd := 1e9
+			for c in _graph.n_road:
+				if _graph.idx[c] != 0 or _graph.length[c] < 70.0:
+					continue
+				var mid := _graph.point(c, _graph.length[c] * 0.5)
+				var dd := mid.distance_to(player.global_position)
+				if dd > 140.0 or dd > bd or not vehicles.near(mid, 12.0).is_empty():
+					continue
+				bd = dd
+				l = c
+			var s := _graph.length[l] * 0.5
+			var k := _graph.seg_at(l, s)
+			var q := _graph.pos_at(l, s, k)
+			var d := _graph.dir_at(l, k)
+			traffic.clear_area(q, 9.0)
+			var v := vehicles.spawn_xf("velo", Transform3D(Basis.looking_at(d, Vector3.UP), q + Vector3(0, 0.05, 0)))
+			v.freeze = false
+			player.enter_vehicle(v, 0, true)
+			var far := q + d * 700.0
+			_pt_path = _graph.drive_path(q, d, far)
+			_pt_i = 0
+			printerr("police test: car at ", q, " path pts ", _pt_path.size())
+	if _once("crime", 2.0):
+		police.debug_wanted(1 if foot else 3)
+		if _args_has("die"):
+			player.damage(1000.0, "test")
+		if _args_has("noarrest"):
+			police.debug_no_arrest = true
+	# side view of the player's car (seat placement checks)
+	if _args_has("sidecam") and t > 1.0 and player.vehicle:
+		if _hcam == null:
+			_hcam = Camera3D.new()
+			add_child(_hcam)
+			_hcam.current = true
+		var vx: Transform3D = player.vehicle.global_transform
+		_hcam.global_position = vx * Vector3(-4.2, 1.6, -0.6)
+		_hcam.look_at(vx * Vector3(0, 0.8, -0.6), Vector3.UP)
+	# a chase camera on the helicopter, to see it at work
+	if _args_has("helicam") and t > 6.0 and police.heli and is_instance_valid(police.heli):
+		if _hcam == null:
+			_hcam = Camera3D.new()
+			_hcam.far = 900.0
+			add_child(_hcam)
+			_hcam.current = true
+		var hp := police.heli.global_position
+		var side := Vector3(cos(t * 0.15), 0, sin(t * 0.15))
+		var want := hp + side * 16.0 + Vector3(0, -3.0, 0)
+		_hcam.global_position = _hcam.global_position.lerp(want, minf(1.0, dt * 3.0)) if _hcam.global_position != Vector3.ZERO else want
+		_hcam.look_at(hp.lerp(player.global_position, 0.08 if not _args_has("night") else 0.3), Vector3.UP)
+	var v: Vehicle = player.vehicle
+	if foot:
+		# walk away from the first officer that shows up, slowly enough to be caught
+		if t > 2.0 and t < 50.0 and player.state == Player.St.GROUND:
+			Controls.touch_move = Vector2(0, 0.45 if t < 30.0 else 0.2)
+	elif v and is_instance_valid(v) and player.state == Player.St.VEHICLE:
+		if t > 2.5 and t < 42.0 and _pt_path.size() > 1:
+			_pt_drive(v)
+		elif t >= 42.0:
+			Controls.touch_brake = 1.0 if v.fwd_speed > 0.5 else 0.0
+	_tt_log -= dt
+	if _tt_log <= 0.0:
+		_tt_log = 1.0
+		var where := "foot" if player.state != Player.St.VEHICLE else "car %.0f km/h hp %.0f" % [v.speed_kmh() if v else 0.0, v.health if v else 0.0]
+		var ny := 0
+		if traffic:
+			for A in traffic.agents:
+				if A.yielding and not A.dead:
+					ny += 1
+		printerr("t %.0f %s | %s | player %s %s hp %.0f st %d | fps %d traffic %.2f peds %.2f yield %d" % [t, police.status(), where, player.global_position.round(),
+			"busy" if police.busy else "", player.health, player.state, Engine.get_frames_per_second(), traffic.perf_ms if traffic else 0.0, peds.perf_ms if peds else 0.0, ny])
+	var marks := [4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 44.0, 48.0, 52.0, 58.0, 64.0]
+	if _auto_shots < marks.size() and t >= marks[_auto_shots]:
+		DirAccess.make_dir_recursive_absolute(_out_dir)
+		var path := "%s/police_%02d.png" % [_out_dir, _auto_shots]
+		get_viewport().get_texture().get_image().save_png(path)
+		printerr("saved ", path)
+		_auto_shots += 1
+	if t > (_autoplay if _autoplay > 0.0 else 66.0):
+		printerr("police test done")
+		get_tree().quit()
+
+
+## Test autopilot for the player's car along _pt_path (pure pursuit, speed for the bends).
+func _pt_drive(v: Vehicle) -> void:
+	var vp := v.global_position
+	while _pt_i < _pt_path.size() - 2 and (_pt_path[_pt_i + 1].distance_to(vp) < 6.0 or (vp - _pt_path[_pt_i]).dot(_pt_path[_pt_i + 1] - _pt_path[_pt_i]) > (_pt_path[_pt_i + 1] - _pt_path[_pt_i]).length_squared()):
+		_pt_i += 1
+	var spd := v.fwd_speed
+	var la := clampf(spd * 0.8, 7.0, 22.0)
+	var tgt := _pt_path[mini(_pt_i + 1, _pt_path.size() - 1)]
+	var acc := 0.0
+	var j := _pt_i + 1
+	var prev := vp
+	while j < _pt_path.size():
+		var sl := prev.distance_to(_pt_path[j])
+		if acc + sl >= la:
+			tgt = prev.lerp(_pt_path[j], (la - acc) / maxf(sl, 0.01))
+			break
+		acc += sl
+		prev = _pt_path[j]
+		tgt = prev
+		j += 1
+	var local := v.global_transform.affine_inverse() * tgt
+	var alpha := atan2(local.x, -local.z)
+	Controls.touch_steer = clampf(alpha * 2.2, -1.0, 1.0)
+	var turn := 0.0
+	for k in range(_pt_i + 1, mini(_pt_i + 8, _pt_path.size() - 1)):
+		var a := (_pt_path[k] - _pt_path[k - 1]).normalized()
+		var b := (_pt_path[k + 1] - _pt_path[k]).normalized()
+		if _pt_path[k].distance_to(vp) < 45.0:
+			turn = maxf(turn, a.angle_to(b))
+	var vt := lerpf(30.0, 9.0, clampf(turn / 1.2, 0.0, 1.0))
+	if spd < vt:
+		Controls.touch_throttle = clampf((vt - spd) * 0.3 + 0.2, 0.0, 1.0)
+	elif spd > vt + 2.0:
+		Controls.touch_brake = clampf((spd - vt) * 0.15, 0.0, 1.0)
 
 
 ## Pedestrian test: camera at a street corner next to a signalised junction; logs and screenshots.

@@ -1287,7 +1287,7 @@ class _Car:
 				m.rim_col = Color(0.2, 0.2, 0.22)
 			"terra":
 				m.seat_col = Color(0.36, 0.3, 0.24)
-			"police":
+			"police", "police_suv":
 				m.rim_col = Color(0.12, 0.12, 0.13)
 		if cls == "Truck" or cls == "Bus" or cls == "Van":
 			m.rim_col = Color(0.6, 0.6, 0.62)

@@ -101,6 +101,7 @@ class Agent:
 	var flip_t := 0.0
 	var calm_t := 0.0
 	var spot := -1
+	var yielding := false
 
 
 var graph: RoadGraph
@@ -108,6 +109,7 @@ var agents: Array[Agent] = []
 var occ: Array = []                 # lane -> Array of agents sorted by s
 var box := {}                       # junction node -> Array of agents on its connectors
 var looks: Array[Dictionary] = []   # driver appearances (baked meshes prebuilt at load)
+var cop_looks: Array[Dictionary] = [] # police drivers
 var target_count := 18
 var target_parked := 16
 var radius := 180.0
@@ -141,6 +143,7 @@ var _col_shapes := {}
 var _drivers := {}                  # "<look>|<clip>" -> ArrayMesh
 var _mix_total := 0.0
 var _park_total := 0.0
+var _sirens: Array = []              # [pos, forward, speed] of emergency vehicles with sirens on
 
 
 func _ready() -> void:
@@ -221,6 +224,7 @@ func _tick(dt: float) -> void:
 	_night = Game.wenv != null and (float(Game.wenv.night) > 0.35 or float(Game.wenv.fog) > 0.5)
 	_slow = 0.9 if Game.wenv != null and float(Game.wenv.wet) > 0.5 else 1.0
 	_streamer = Game.streamer as WorldStreamer
+	_gather_sirens()
 	_gather_obstacles()
 	_manage()
 	for A in agents:
@@ -399,6 +403,8 @@ func _new_agent(vid: String) -> Agent:
 		A.amax = 2.4
 	A.think_i = _rng.randi() % 30
 	A.look = looks[_rng.randi() % looks.size()] if not looks.is_empty() else CharModel.random_look(_rng.randi())
+	if (vid == "police" or vid == "police_suv") and not cop_looks.is_empty():
+		A.look = cop_looks[_rng.randi() % cop_looks.size()]
 	return A
 
 
@@ -418,6 +424,14 @@ func _remove(A: Agent) -> void:
 	if A.driver_mi and is_instance_valid(A.driver_mi):
 		A.driver_mi.queue_free()
 		A.driver_mi = null
+
+
+## Rail and parked cars within r of p vanish: a vehicle is about to be placed there (spawns,
+## mission cars, respawns). Physics cars are left alone.
+func clear_area(p: Vector3, r: float) -> void:
+	for A in agents:
+		if not A.dead and A.mode != Mode.PHYS and A.pos.distance_to(p) < r:
+			_remove(A)
 
 
 func _detach_lanes(A: Agent) -> void:
@@ -564,6 +578,37 @@ func _gather_obstacles() -> void:
 			add_obstacle(A.pos, A.fwd, A.half_w, A.half_len, A.fwd * A.v, false)
 	if Game.peds != null:
 		Game.peds.road_obstacles(self, _focus, radius)
+	if Game.police != null:
+		Game.police.road_obstacles(self)
+
+
+## Emergency vehicles running with sirens (traffic ahead of them pulls over).
+func _gather_sirens() -> void:
+	_sirens.clear()
+	if Game.vehicles:
+		for v in Game.vehicles.list:
+			if v.siren_on and v.driver != null and v.fwd_speed > 3.0:
+				var b := v.global_basis
+				_sirens.append([v.global_position, Vector3(-b.z.x, 0, -b.z.z).normalized(), v.fwd_speed])
+	for A in agents:
+		if A.siren and not A.dead and A.mode == Mode.RAIL and A.v > 3.0:
+			_sirens.append([A.pos, A.fwd, A.v])
+
+
+func _siren_behind(A: Agent) -> bool:
+	for S: Array in _sirens:
+		var sp: Vector3 = S[0]
+		var rel := A.pos - sp
+		if rel.x * rel.x + rel.z * rel.z > 3025.0:
+			continue
+		var sf: Vector3 = S[1]
+		if sf.dot(A.fwd) < 0.6:
+			continue
+		var along := rel.x * sf.x + rel.z * sf.z
+		var side := absf(rel.x * sf.z - rel.z * sf.x)
+		if along > 3.0 and along < 55.0 and side < 7.5:
+			return true
+	return false
 
 
 func add_obstacle(p: Vector3, f: Vector3, hw: float, hl: float, vel: Vector3, person: bool) -> void:
@@ -642,6 +687,8 @@ func _idm(A: Agent) -> float:
 		vdes = minf(vdes, 7.0)
 	if A.slow_zone:
 		vdes = minf(vdes, 5.0)
+	if A.yielding:
+		vdes = minf(vdes, 2.2)
 	vdes *= _slow
 	var r := minf(A.v / maxf(vdes, 0.3), 1.6)
 	r *= r
@@ -745,6 +792,14 @@ func _think(A: Agent, dt: float) -> void:
 			elif ds < 2.0 + A.v * 0.6:
 				A.committed = true
 				A.wait_t = 0.0
+	# emergency vehicle coming up behind: slow down and pull over to the right
+	var was_yielding := A.yielding
+	A.yielding = not A.siren and not _sirens.is_empty() and graph.kind[l] == RoadGraph.ROAD and _siren_behind(A)
+	if A.yielding and not A.avoiding:
+		A.lat_goal = -CityStyle.RC_LANE_W[graph.cls[l]] * 0.36 if graph.right_lane[l] < 0 else -0.7
+		A.ind = 2
+	elif was_yielding and A.lat_goal < 0.0 and not A.avoiding:
+		A.lat_goal = 0.0
 	# physical obstacles
 	var lv_obs := 0.0
 	var reach2 := (look + 8.0) * (look + 8.0)
@@ -1273,8 +1328,16 @@ func _check_promotions() -> void:
 	if pl == null:
 		return
 	var pv: Vehicle = pl.vehicle
-	if pv == null or not is_instance_valid(pv) or pv.freeze:
-		return
+	if pv != null and is_instance_valid(pv) and not pv.freeze:
+		_promote_near(pv)
+	if Game.police != null:
+		for v: Vehicle in Game.police.unit_vehicles():
+			if v.global_position.distance_squared_to(_focus) < COL_RADIUS * COL_RADIUS:
+				_promote_near(v)
+
+
+## Promotes the cars a fast physics vehicle is about to touch (predicted box overlap).
+func _promote_near(pv: Vehicle) -> void:
 	var vel := pv.linear_velocity
 	var spd := vel.length()
 	var pp := pv.global_position
@@ -1395,6 +1458,35 @@ func car_coming(p: Vector3, r: float) -> bool:
 	return false
 
 
+## Any (non-parked) car with a driver within r metres of p: someone who can phone the police.
+func car_near(p: Vector3, r: float) -> bool:
+	var r2 := r * r
+	for A in agents:
+		if not A.dead and A.mode != Mode.PARKED and A.pos.distance_squared_to(p) < r2:
+			return true
+	return false
+
+
+## Gives a moving car to another controller (a patrol car joins a police pursuit): it becomes a
+## full vehicle with its driver still in the seat and traffic forgets it.
+## Returns [vehicle, driver mesh, driver look] or [].
+func hand_over(A: Agent) -> Array:
+	if A.dead or A.mode == Mode.PARKED:
+		return []
+	var v := promote(A)
+	if v == null or not is_instance_valid(v):
+		return []
+	var mi := A.driver_mi
+	A.dead = true
+	_detach_lanes(A)
+	_veh_agent.erase(v)
+	A.veh = null
+	A.driver_mi = null
+	v.ai_driven = false
+	v.driver = null
+	return [v, mi, A.look]
+
+
 ## Agent of a promoted vehicle (null for ordinary vehicles).
 func agent_of(v: Vehicle) -> Agent:
 	return _veh_agent.get(v)
@@ -1423,6 +1515,9 @@ func take_near(p: Vector3, reach: float) -> Vehicle:
 	var v := promote(best)
 	if v and not was_parked:
 		release(best)
+		Game.crime.emit("carjack", p, 1)
+	elif v:
+		Game.crime.emit("car_theft", p, 1)
 	return v
 
 

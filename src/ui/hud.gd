@@ -25,6 +25,10 @@ var _sub_t := 0.0
 var _toasts: Array = []
 var _star_t := 0.0
 var _blink := 0.0
+var veil: ColorRect
+var big: Label
+var _veil_tw: Tween
+var _big_tw: Tween
 
 
 func _ready() -> void:
@@ -140,6 +144,25 @@ func _ready() -> void:
 	toast_box.add_theme_constant_override("separation", 8)
 	root.add_child(toast_box)
 
+	# full screen message (arrested / hospitalised) and the black veil used for transitions
+	big = UiTheme.label("", 92, UiTheme.TEXT, UiTheme.font_title)
+	big.set_anchors_preset(Control.PRESET_CENTER)
+	big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	big.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	big.position = Vector2(-700, -110)
+	big.size = Vector2(1400, 160)
+	big.add_theme_constant_override("outline_size", 14)
+	big.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	big.visible = false
+	veil = ColorRect.new()
+	veil.color = Color(0, 0, 0, 0)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.visible = false
+	root.add_child(veil)
+	root.add_child(big)   # the title stays readable over the black
+
 	Game.money_changed.connect(_on_money)
 	Game.notify.connect(toast)
 	_on_money(Game.cash, Game.bank)
@@ -208,6 +231,38 @@ func subtitle(text: String, seconds := 4.0, speaker := "") -> void:
 	lbl_subtitle.text = (speaker + ":  " if speaker != "" else "") + text
 	sub_panel.visible = text != "" and Settings.subtitles
 	_sub_t = seconds
+
+
+## Fades the screen to black (to = 1) or back (to = 0).
+func fade(to: float, time := 0.6) -> void:
+	if _veil_tw:
+		_veil_tw.kill()
+	veil.visible = true
+	_veil_tw = create_tween()
+	_veil_tw.set_ignore_time_scale(true)
+	_veil_tw.tween_property(veil, "color:a", clampf(to, 0.0, 1.0), time)
+	if to <= 0.0:
+		_veil_tw.tween_callback(func() -> void: veil.visible = false)
+
+
+## Big centred title (empty text hides it).
+func big_message(text: String, _sub := "", col := UiTheme.TEXT) -> void:
+	if _big_tw:
+		_big_tw.kill()
+	if text == "":
+		big.visible = false
+		return
+	big.text = text
+	big.add_theme_color_override("font_color", col)
+	big.visible = true
+	big.modulate.a = 0.0
+	big.scale = Vector2(1.08, 1.08)
+	big.pivot_offset = big.size * 0.5
+	_big_tw = create_tween()
+	_big_tw.set_ignore_time_scale(true)
+	_big_tw.set_parallel(true)
+	_big_tw.tween_property(big, "modulate:a", 1.0, 0.35)
+	_big_tw.tween_property(big, "scale", Vector2.ONE, 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func set_wanted(level: int, flashing := false) -> void:

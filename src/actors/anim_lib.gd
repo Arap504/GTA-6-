@@ -330,6 +330,23 @@ static func _build() -> AnimationLibrary:
 		d["head"] = Vector3(0, 30.0, 0)
 		d["hips_pos"] = Vector3(0, -0.84, 0.0)
 		return d))
+	# two-handed aim straight ahead (officers with a pistol or taser)
+	lib.add_animation("aim", _clip(2.0, true, 4, func(t: float) -> Dictionary:
+		var d := _all_bones_zero()
+		var w := TAU * t
+		d["hips"] = Vector3(0, -12.0, 0)
+		d["spine"] = Vector3(-2.0, 4.0, 0)
+		d["chest"] = Vector3(0.6 * sin(w), 6.0, 0)
+		d["upper_arm.R"] = Vector3(84.0, 0, -6.0)
+		d["lower_arm.R"] = Vector3(6.0, 0, 0)
+		d["upper_arm.L"] = Vector3(78.0, 0, 30.0)
+		d["lower_arm.L"] = Vector3(24.0, 0, 0)
+		d["head"] = Vector3(2.0, 4.0, 0)
+		d["upper_leg.R"] = Vector3(-6.0, 0, 5.0)
+		d["upper_leg.L"] = Vector3(10.0, 0, -5.0)
+		d["lower_leg.R"] = Vector3(-6.0, 0, 0)
+		d["lower_leg.L"] = Vector3(-10.0, 0, 0)
+		return d))
 	lib.add_animation("lean", _clip(5.0, true, 8, func(t: float) -> Dictionary:
 		var d := _all_bones_zero()
 		var w := TAU * t
