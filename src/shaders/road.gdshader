@@ -10,10 +10,11 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform sampler2D asphalt : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform bool far_lod = false;
-global uniform float wetness;
 global uniform sampler2D near_mask; // 32x32: r=1 far LOD visible, r=0 chunk drawn by near LOD
 
 varying vec3 wpos;
+
+#include "res://src/shaders/wet.gdshaderinc"
 
 float band(float x, float c, float w, float aa) {
 	return 1.0 - smoothstep(w * 0.5 - aa, w * 0.5 + aa, abs(x - c));
@@ -88,9 +89,22 @@ void fragment() {
 	col = mix(col, vec3(0.86), white);
 	rough = mix(rough, 0.55, max(white, yel));
 	col *= COLOR.a;
-	float puddle = smoothstep(0.56, 0.72, texture(noise_tex, wpos.xz / 17.0).g);
-	col *= 1.0 - 0.4 * wetness;
-	ROUGHNESS = mix(rough, 0.04, wetness * (0.4 + 0.6 * puddle));
+	float spec = 0.5;
+	if (wetness > 0.01) {
+		// wet asphalt: darker with a sheen; standing water in dips and along the kerbs
+		col *= 1.0 - 0.42 * wetness;
+		rough = mix(rough, 0.28, wetness);
+		float pn = texture(noise_tex, wpos.xz / 17.0).g;
+		float gutter = smoothstep(0.75, 0.0, abs(au - (hm + lanes * lw) + 0.45)) * (1.0 - COLOR.g) * step(mode, 0.12);
+		float pw = smoothstep(0.55, 0.7, pn + gutter * 0.22) * smoothstep(0.3, 0.75, wetness);
+		if (pw > 0.005) {
+			vec3 nrm = NORMAL;
+			EMISSION = apply_puddle(pw, wpos, CAMERA_POSITION_WORLD, VIEW_MATRIX, 1.0 - COLOR.g, TIME,
+				nrm, col, rough, spec);
+			NORMAL = nrm;
+		}
+	}
+	ROUGHNESS = rough;
 	ALBEDO = col;
-	SPECULAR = 0.5;
+	SPECULAR = spec;
 }

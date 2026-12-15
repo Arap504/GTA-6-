@@ -16,6 +16,8 @@ static var foliage_far: ShaderMaterial
 static var signs: ShaderMaterial
 static var lightpool: ShaderMaterial
 static var lightpool_always: ShaderMaterial
+static var wetrefl: ShaderMaterial
+static var wetrefl_vehicle: ShaderMaterial
 static var bulbs: ShaderMaterial
 static var shadow_only: StandardMaterial3D
 static var tex_noise: Texture2D
@@ -81,6 +83,9 @@ static func init() -> void:
 	lightpool.set_shader_parameter("tex", tex_misc)
 	lightpool_always = lightpool.duplicate()
 	lightpool_always.set_shader_parameter("always_on", 1.0)
+	wetrefl = _sm("res://src/shaders/wet_reflection.gdshader")
+	wetrefl_vehicle = wetrefl.duplicate()
+	wetrefl_vehicle.set_shader_parameter("always_on", 1.0)
 
 	bulbs = ShaderMaterial.new()
 	var sh := Shader.new()

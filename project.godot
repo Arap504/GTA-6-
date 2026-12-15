@@ -99,6 +99,14 @@ near_mask={
 "type": "sampler2D",
 "value": ""
 }
+rain_ripple={
+"type": "float",
+"value": 0.0
+}
+sky_refl={
+"type": "vec3",
+"value": Vector3(0.5, 0.55, 0.6)
+}
 
 [internationalization]
 

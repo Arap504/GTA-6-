@@ -10,5 +10,6 @@ global uniform float wetness;
 void fragment() {
 	float a = texture(tex, UV).a;
 	float k = max(night, always_on);
-	ALBEDO = COLOR.rgb * a * k * (0.4 + wetness * 0.5);
+	// wet ground scatters less light (the reflection streaks take over)
+	ALBEDO = COLOR.rgb * a * k * (0.4 - wetness * 0.12);
 }

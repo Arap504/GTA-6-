@@ -6,8 +6,10 @@ uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform float cloud_cover : hint_range(0.0, 1.0) = 0.4;
 uniform float cloud_dark : hint_range(0.0, 1.0) = 0.0;
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 flash_dir = vec3(0.0, 1.0, 0.0);   // towards the lightning bolt
 uniform vec3 moon_dir = vec3(-0.3, 0.6, -0.74);
 uniform float horizon_haze : hint_range(0.0, 1.0) = 0.3;
+uniform float overcast : hint_range(0.0, 1.0) = 0.0;   // low, even rain-cloud deck
 global uniform float night;
 global uniform vec4 wind;
 global uniform vec3 sun_dir;
@@ -85,6 +87,25 @@ void sky() {
 		ccol += vec3(1.0, 0.78, 0.55) * pow(sd, 5.0) * 0.7 * (1.0 - thick) * above;
 		col = mix(col, ccol, cl * 0.94);
 	}
-	col += vec3(0.75, 0.8, 1.0) * flash * 2.5 * (0.4 + 0.6 * h);
+	if (overcast > 0.001) {
+		// rain deck: an even grey layer under the clouds, lighter towards the horizon, with
+		// slow-moving darker rain shafts hanging from it
+		// at night the deck glows faintly with the city's lights from below
+		vec3 deck_lo = mix(vec3(0.17, 0.13, 0.105), vec3(0.5, 0.53, 0.57), day);
+		vec3 deck_hi = mix(vec3(0.055, 0.048, 0.05), vec3(0.3, 0.32, 0.36), day);
+		deck_lo = mix(deck_lo, deck_lo * vec3(1.25, 0.95, 0.85), dusk * 0.5);
+		vec3 deck = mix(deck_lo, deck_hi, smoothstep(0.0, 0.7, h)) * (1.0 - cloud_dark * 0.35);
+		vec2 duv = d.xz / (abs(d.y) + 0.12) * 0.05 + wind.xy * TIME * 0.002;
+		float dn = texture(noise_tex, duv).r;
+		deck *= 0.82 + 0.36 * dn;
+		float az = atan(d.x, d.z);
+		float shafts = texture(noise_tex, vec2(az * 0.9 + TIME * 0.002, 0.37)).g;
+		deck *= 1.0 - 0.3 * smoothstep(0.45, 0.8, shafts) * (1.0 - smoothstep(0.0, 0.25, h));
+		float k = overcast * smoothstep(-0.2, 0.05, d.y);
+		col = mix(col, deck, k);
+	}
+	// lightning: the whole deck brightens, most of all around the bolt
+	float fd = pow(max(dot(d, normalize(flash_dir)), 0.0), 5.0);
+	col += vec3(0.75, 0.8, 1.0) * flash * (0.3 + 1.3 * fd) * (0.4 + 0.6 * h);
 	COLOR = col;
 }

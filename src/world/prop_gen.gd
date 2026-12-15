@@ -28,6 +28,25 @@ static func light_pool(o: ChunkBuilder.Out, p: Vector3, r: float, c := LAMP_POOL
 	mb.ground_quad(p, Vector2(r, r), POOL_RECT)
 
 
+## Reflection streak of a light on wet ground (see wet_reflection.gdshader): four corners at the
+## ground point under the light; the shader stretches them towards the camera.
+static func wet_reflection(o: ChunkBuilder.Out, ground: Vector3, height: float, c: Color, k := 1.0) -> void:
+	if o.lod != 0:
+		return
+	var mb := o.g("wetrefl")
+	mb.cur_col = c
+	wet_quad(mb, ground, height, k)
+
+
+static func wet_quad(mb: MeshBuilder, ground: Vector3, height: float, k: float, facing := Vector3.UP) -> void:
+	mb.cur_uv2 = Vector2(height, k)
+	var i0 := mb.vert(ground, facing, Vector2(-1, 0))
+	var i1 := mb.vert(ground, facing, Vector2(1, 0))
+	var i2 := mb.vert(ground, facing, Vector2(1, 1))
+	var i3 := mb.vert(ground, facing, Vector2(-1, 1))
+	mb.idx.append_array(PackedInt32Array([i0, i1, i2, i0, i2, i3]))
+
+
 ## Street lamp on a sidewalk: pole at base, arm reaching over the road along `out`.
 static func street_lamp(o: ChunkBuilder.Out, base: Vector3, out: Vector2, h := 7.6, arm := 2.0, road_y := CityData.BASE_H) -> void:
 	var o3 := Vector3(out.x, 0, out.y)
@@ -48,6 +67,7 @@ static func street_lamp(o: ChunkBuilder.Out, base: Vector3, out: Vector2, h := 7
 	mat(mb, LAMP_WARM, 0.5, 0.0, 1.0)
 	mb.box(head - Vector3(0, 0.1, 0), Vector3(0.6, 0.04, 0.26), Basis(Vector3.UP, atan2(out.x, out.y)))
 	light_pool(o, Vector3(head.x, road_y + 0.22, head.z), 8.5)
+	wet_reflection(o, Vector3(head.x, road_y + 0.04, head.z), head.y - road_y - 0.2, LAMP_WARM)
 	o.lamps.append(head)
 	o.cyl_col(base, 0.14, h)
 

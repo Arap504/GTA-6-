@@ -143,6 +143,7 @@ var _misc_v := Vector4(-1, -1, -1, -1)
 var _smoke: GPUParticles3D
 var _fire: GPUParticles3D
 var _head: SpotLight3D
+var _wet_mi: MeshInstance3D
 var _flip_t := 0.0
 var _lean := 0.0
 var _ind_auto := 0
@@ -318,6 +319,7 @@ func _visual_setup() -> void:
 			w.mesh.basis = FLIP
 		w.node.add_child(w.mesh)
 		parts.append(w.mesh)
+	_wet_mi = _make_wet_reflections()
 	cockpit_eye = model.eye
 	body_mi.visibility_range_end = 340.0
 	for mi in door_mi:
@@ -330,6 +332,30 @@ func _visual_setup() -> void:
 		p.set_instance_shader_parameter("paint_col", paint)
 		p.set_instance_shader_parameter("paint2_col", paint2)
 	_push_state(true)
+
+
+## Reflections of the head and tail lights on wet roads (wet_reflection.gdshader).
+func _make_wet_reflections() -> MeshInstance3D:
+	if kind == BOAT or wheels.is_empty() or (model.head_pos.is_empty() and model.tail_pos.is_empty()):
+		return null
+	var gy: float = wheels[0].pos.y - wheels[0].r + 0.03
+	var mb := MeshBuilder.new()
+	for hp in model.head_pos:
+		mb.cur_col = Color(1.0, 0.9, 0.75, 1.0)
+		PropGen.wet_quad(mb, Vector3(hp.x, gy, hp.z - 0.3), maxf(hp.y - gy, 0.3), 0.75, Vector3.FORWARD)
+	for tp in model.tail_pos:
+		mb.cur_col = Color(1.0, 0.08, 0.04, 0.0)
+		PropGen.wet_quad(mb, Vector3(tp.x, gy, tp.z + 0.3), maxf(tp.y - gy, 0.3), 0.6, Vector3.BACK)
+	var mesh := ArrayMesh.new()
+	mb.commit(mesh, Mats.wetrefl_vehicle)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 14.0
+	mi.visibility_range_end = 110.0
+	mi.visible = false
+	visual.add_child(mi)
+	return mi
 
 
 func set_paint(c: Color, c2 := Color(-1, 0, 0)) -> void:
@@ -993,7 +1019,7 @@ func _damage_fx(dt: float) -> void:
 func _push_state(force: bool) -> void:
 	var night: float = Game.wenv.night if Game.wenv else 0.0
 	var head := 0.0
-	if engine_on and not wrecked and (lights_on or night > 0.35 or (Game.wenv and float(Game.wenv.fog) > 0.5)):
+	if engine_on and not wrecked and (lights_on or night > 0.35 or (Game.wenv and (float(Game.wenv.fog) > 0.5 or float(Game.wenv.rain) > 0.3))):
 		head = 2.0 if high_beam else 1.0
 	var brk := 0.0
 	if engine_on and driver != null and (brake_force > 80.0 or (handbrake and absf(fwd_speed) > 0.5)):
@@ -1006,6 +1032,12 @@ func _push_state(force: bool) -> void:
 		_lights_v = l
 		for p in parts:
 			p.set_instance_shader_parameter("lights", l)
+		if _wet_mi:
+			_wet_mi.set_instance_shader_parameter("lights", Vector2(minf(head, 1.0), minf(head, 1.0) * 0.55 + brk * 0.7))
+	if _wet_mi:
+		var show := (head > 0.0 or brk > 0.0) and Game.wenv != null and float(Game.wenv.wet) > 0.15
+		if show != _wet_mi.visible:
+			_wet_mi.visible = show
 	if force or m != _misc_v:
 		_misc_v = m
 		for p in parts:

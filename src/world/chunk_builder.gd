@@ -11,7 +11,7 @@ const GL := CityStyle.GL
 const RC := CityStyle.RC
 const D := CityStyle.D
 const CELLS := 16
-const FLAT_KEYS := ["ground", "road", "lightpool", "lightpool_always"]
+const FLAT_KEYS := ["ground", "road", "lightpool", "lightpool_always", "wetrefl"]
 const SOLID_KEYS := ["building", "props", "foliage", "signs"]
 const FAR_KEYS := ["ground", "road", "building", "props", "foliage"]
 # metres per texture repeat for each ground layer
@@ -418,6 +418,8 @@ static func mat_for(key: String, far: bool) -> Material:
 			return Mats.lightpool
 		"lightpool_always":
 			return Mats.lightpool_always
+		"wetrefl":
+			return Mats.wetrefl
 	return null
 
 

@@ -108,6 +108,12 @@ func _ready() -> void:
 			_ui_steps = Array(a.substr(3).split(","))
 		elif a.begins_with("lang="):
 			Lang.set_language(a.substr(5))   # tests only: not saved to the settings file
+		elif a.begins_with("weather="):
+			set_meta("test_weather", int(a.substr(8)))
+		elif a.begins_with("bolt="):
+			set_meta("test_bolt", float(a.substr(5)))
+		elif a.begins_with("hour="):
+			set_meta("test_hour", float(a.substr(5)))
 		elif a.begins_with("at="):
 			var v := a.substr(3).split(",")   # tests: spawn at x,z[,yaw degrees]
 			_test_at = Vector3(float(v[0]), float(v[2]) if v.size() > 2 else 0.0, float(v[1]))
@@ -346,6 +352,11 @@ func _place_player() -> void:
 		Game.add_message("ines", "Welcome home, mijo. The keys are under the mat and there's food in the fridge. Call me when you've settled in.")
 	if _autoplay >= 0.0 or _test_veh != "":
 		_spawn_demo_vehicles()
+	if has_meta("test_weather"):
+		wenv.set_weather(int(get_meta("test_weather")), true)
+		wenv.weather_locked = true
+	if has_meta("test_hour"):
+		wenv.set_time(float(get_meta("test_hour")))
 
 
 func _start_ai() -> void:
@@ -482,6 +493,8 @@ func _auto_test(dt: float) -> void:
 		return
 	_auto_t += dt
 	var t := _auto_t
+	if has_meta("test_bolt") and t >= 5.45 and t - dt < 5.45:
+		wenv.strike(float(get_meta("test_bolt")))
 	var mv := Vector2.ZERO
 	if t > 1.0 and t < 4.0:
 		mv = Vector2(0, 0.4)

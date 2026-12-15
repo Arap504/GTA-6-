@@ -9,13 +9,13 @@ signal lightning(distance: float)
 
 enum Weather { CLEAR, CLOUDY, RAIN, STORM, FOG }
 const WEATHER_NAMES := ["Clear skies", "Cloudy", "Rain", "Storm", "Fog"]
-# cover, dark, rain, fog, wind
+# cover, dark, rain, fog, wind, deck (low rain-cloud layer)
 const TARGETS := [
-	[0.32, 0.0, 0.0, 0.0, 0.3],
-	[0.78, 0.22, 0.0, 0.08, 0.5],
-	[0.96, 0.55, 0.6, 0.3, 0.6],
-	[1.0, 0.82, 1.0, 0.4, 1.0],
-	[0.6, 0.15, 0.0, 1.0, 0.1],
+	[0.32, 0.0, 0.0, 0.0, 0.3, 0.0],
+	[0.78, 0.22, 0.0, 0.08, 0.5, 0.12],
+	[0.96, 0.55, 0.6, 0.3, 0.6, 0.86],
+	[1.0, 0.82, 1.0, 0.4, 1.0, 1.0],
+	[0.6, 0.15, 0.0, 1.0, 0.1, 0.45],
 ]
 
 var hours := 9.0
@@ -29,6 +29,7 @@ var dark := 0.0
 var rain := 0.0
 var fog := 0.0
 var wind_strength := 0.3
+var deck := 0.0
 var wet := 0.0
 var flash := 0.0
 var night := 0.0
@@ -44,8 +45,9 @@ var world_env: WorldEnvironment
 var sky_mat: ShaderMaterial
 var water: MeshInstance3D
 var water_mat: ShaderMaterial
-var rain_fx: MeshInstance3D
-var rain_mat: ShaderMaterial
+var rain_fx: RainFx
+var bolt: LightningFx
+var city: CityData
 var _next_weather_h := 3.0
 var _bolt_t := 6.0
 var _env_t := 0.0
@@ -53,7 +55,8 @@ var _last_hour := -1
 var _rng := RandomNumberGenerator.new()
 
 
-func setup(city: CityData) -> void:
+func setup(p_city: CityData) -> void:
+	city = p_city
 	_rng.randomize()
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://src/shaders/sky.gdshader")
@@ -101,7 +104,11 @@ func setup(city: CityData) -> void:
 	add_child(sun)
 
 	_make_water(city)
-	_make_rain()
+	rain_fx = RainFx.new()
+	add_child(rain_fx)
+	rain_fx.setup(_make_heights(city))
+	bolt = LightningFx.new()
+	add_child(bolt)
 	_apply(true)
 
 
@@ -151,41 +158,12 @@ func _make_water(city: CityData) -> void:
 	add_child(water)
 
 
-func _make_rain() -> void:
-	rain_mat = ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = """
-shader_type spatial;
-render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
-uniform sampler2D rain_tex : filter_linear_mipmap, repeat_enable;
-uniform float intensity = 0.0;
-uniform float layers = 2.0;
-uniform vec3 tint : source_color = vec3(0.72, 0.76, 0.82);
-void fragment() {
-	float a = texture(rain_tex, UV * vec2(7.0, 1.6) + vec2(0.0, -TIME * 2.4)).a;
-	if (layers > 1.5) {
-		a = max(a, texture(rain_tex, UV * vec2(11.0, 2.6) + vec2(0.37, -TIME * 3.3)).a * 0.65);
-	}
-	ALBEDO = tint;
-	ALPHA = a * intensity * 0.32;
-}
-"""
-	rain_mat.shader = sh
-	rain_mat.set_shader_parameter("rain_tex", load("res://assets/textures/rain.png"))
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 6.0
-	cyl.bottom_radius = 6.0
-	cyl.height = 22.0
-	cyl.radial_segments = 14
-	cyl.rings = 1
-	cyl.cap_top = false
-	cyl.cap_bottom = false
-	cyl.material = rain_mat
-	rain_fx = MeshInstance3D.new()
-	rain_fx.mesh = cyl
-	rain_fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rain_fx.visible = false
-	add_child(rain_fx)
+## Terrain heights as a half-float texture (rain splashes find the ground with it).
+func _make_heights(c: CityData) -> ImageTexture:
+	var n := CityData.HM_N
+	var img := Image.create_from_data(n, n, false, Image.FORMAT_RF, c.hm.to_byte_array())
+	img.convert(Image.FORMAT_RH)
+	return ImageTexture.create_from_image(img)
 
 
 # ------------------------------------------------------------------ quality
@@ -198,7 +176,7 @@ func apply_quality(q: int) -> void:
 	env.glow_enabled = q >= 1
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_32 if q == 0 else Sky.RADIANCE_SIZE_64
 	water_mat.set_shader_parameter("waves", q >= 1)
-	rain_mat.set_shader_parameter("layers", 1.0 if q == 0 else 2.0)
+	rain_fx.set_quality(q)
 	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 2048, 4096][q], true)
 
 
@@ -231,6 +209,7 @@ func set_weather(w: int, instant := false) -> void:
 		rain = t[2]
 		fog = t[3]
 		wind_strength = t[4]
+		deck = t[5]
 		wet = 0.8 if rain > 0.0 else wet
 	weather_changed.emit(w)
 	_apply(true)
@@ -266,31 +245,47 @@ func _process(delta: float) -> void:
 	rain = lerpf(rain, t[2], minf(1.0, delta * 0.05))
 	fog = lerpf(fog, t[3], k)
 	wind_strength = lerpf(wind_strength, t[4], k)
+	deck = lerpf(deck, t[5], k)
 	if rain > 0.05:
 		wet = minf(1.0, wet + delta * 0.03 * rain)
 	else:
 		wet = maxf(0.0, wet - delta * (0.004 + 0.006 * (1.0 - night)))
-	# lightning
+	# lightning: a visible bolt, the flash on sky and ground, thunder after distance / 343 s
 	if weather == Weather.STORM and rain > 0.6:
 		_bolt_t -= delta
 		if _bolt_t <= 0.0:
 			_bolt_t = _rng.randf_range(7.0, 22.0)
-			flash = 1.0
-			lightning.emit(_rng.randf_range(300.0, 2500.0))
-	if flash > 0.0:
-		flash = maxf(0.0, flash - delta * 3.5)
+			strike(_rng.randf_range(300.0, 2500.0))
+	flash = bolt.level() * (0.45 if indoor else 1.0)
 	# camera-attached effects
 	if camera:
 		var cp := camera.global_position
 		water.global_position = Vector3(snappedf(cp.x, 16.0), 0.0, snappedf(cp.z, 16.0))
-		rain_fx.visible = rain > 0.03 and not sheltered and not indoor and cp.y > -1.0
+		# under the terrain surface (tunnels) or inside: no rain
+		sheltered = city != null and city.height_at(cp.x, cp.z) > cp.y + 1.5
+		rain_fx.visible = rain > 0.02 and not sheltered and not indoor and cp.y > -1.0
 		if rain_fx.visible:
-			rain_fx.global_position = cp + Vector3(0, 2.0, 0)
-			rain_mat.set_shader_parameter("intensity", rain)
+			var wd := Vector3(1.0, 0.0, 0.35).normalized() * (0.5 + wind_strength * 4.5)
+			var lit := Color(0.2, 0.22, 0.27).lerp(Color(0.64, 0.68, 0.74), 1.0 - night)
+			lit = lit * (1.0 - dark * 0.25) + Color(0.8, 0.85, 1.0) * flash * 1.6
+			var rig: CamRig = Game.main.get("cam") if Game.main else null
+			var cockpit := rig != null and rig.mode == CamRig.Mode.COCKPIT
+			rain_fx.update(camera, rain, wd, lit, cockpit, delta)
+		var pv: Node = Game.player.get("vehicle") if Game.player else null
+		var in_car := pv is Vehicle and (pv as Vehicle).kind != VehicleSpecs.Body.BIKE and (pv as Vehicle).kind != VehicleSpecs.Body.BOAT
+		Audio.weather(rain, wind_strength, 1.0 if indoor else (0.6 if sheltered else 0.0), in_car, delta)
 	_env_t -= delta
 	if _env_t <= 0.0 or flash > 0.0:
 		_env_t = 0.1
 		_apply(false)
+
+
+## A lightning strike `d` metres from the camera.
+func strike(d: float) -> void:
+	if camera:
+		bolt.strike(camera, d, city)
+	lightning.emit(d)
+	Audio.thunder(d)
 
 
 func refresh() -> void:
@@ -331,7 +326,9 @@ func _apply(_force: bool) -> void:
 	RenderingServer.global_shader_parameter_set("wind", Vector4(wd.x, wd.y, 0.2 + wind_strength, 0.0))
 	sky_mat.set_shader_parameter("cloud_cover", cover)
 	sky_mat.set_shader_parameter("cloud_dark", dark)
+	sky_mat.set_shader_parameter("overcast", deck)
 	sky_mat.set_shader_parameter("flash", flash)
+	sky_mat.set_shader_parameter("flash_dir", bolt.dir if bolt else Vector3.UP)
 	sky_mat.set_shader_parameter("moon_dir", m)
 	# key light: sun by day, moon by night
 	var use_sun := sy > -0.06
@@ -347,8 +344,11 @@ func _apply(_force: bool) -> void:
 	else:
 		sun.light_color = Color(0.62, 0.72, 1.0)
 		sun.light_energy = 0.16 * smoothstep(0.0, 0.25, m.y) * overcast
+	sun.light_energy *= 1.0 - deck * 0.82
+	# under a rain deck the light is flat: no sun shadows (they would be faint anyway)
+	var shadows := (use_sun and sun.light_energy > 0.2) or (not use_sun and quality >= 2 and sun.light_energy > 0.05)
 	sun.light_energy += flash * 1.5
-	sun.shadow_enabled = (use_sun and sun.light_energy > 0.08) or (not use_sun and quality >= 2 and sun.light_energy > 0.05)
+	sun.shadow_enabled = shadows
 	sun.light_specular = 0.6 + 0.4 * day_f
 	# ambient, fog, exposure
 	var hor_day := Color(0.6, 0.72, 0.86)
@@ -356,14 +356,18 @@ func _apply(_force: bool) -> void:
 	var hor := hor_night.lerp(hor_day, day_f)
 	hor = hor.lerp(Color(0.95, 0.52, 0.32), dusk * 0.55)
 	var grey := Color(0.5, 0.53, 0.57) * (0.15 + 0.85 * day_f)
-	hor = hor.lerp(grey, clampf(dark * 0.9 + fog * 0.7, 0.0, 1.0))
+	hor = hor.lerp(grey, clampf(dark * 0.9 + fog * 0.7 + deck * 0.5, 0.0, 1.0))
+	# rainy nights: low clouds and haze lit orange-grey by the city
+	hor = hor.lerp(Color(0.15, 0.12, 0.1), deck * night * 0.8)
 	env.fog_light_color = hor
-	env.fog_density = 0.00026 + rain * 0.0011 + fog * 0.0065
+	RenderingServer.global_shader_parameter_set("sky_refl", Vector3(hor.r, hor.g, hor.b) * (1.0 + flash * 2.0))
+	RenderingServer.global_shader_parameter_set("rain_ripple", 0.0 if indoor or quality < 1 else rain)
+	env.fog_density = 0.00026 + rain * 0.0016 + fog * 0.0065
 	env.fog_sky_affect = 0.15 + fog * 0.8 + rain * 0.3
 	env.fog_sun_scatter = 0.25 * day_f * (1.0 - dark)
 	env.ambient_light_sky_contribution = 1.0 - 0.45 * night
 	env.ambient_light_color = Color(0.22, 0.27, 0.4)
-	env.ambient_light_energy = lerpf(0.55, 1.0, day_f) * (1.0 - dark * 0.25) + flash
+	env.ambient_light_energy = lerpf(0.55, 1.0, day_f) * (1.0 - dark * 0.25) + flash * 0.6
 	env.tonemap_exposure = lerpf(1.55, 1.0, day_f) * (1.0 + dark * 0.25)
 	water_mat.set_shader_parameter("storm", clampf((wind_strength - 0.6) * 2.5, 0.0, 1.0))
 	# interiors: lit by their own lamps and window light
