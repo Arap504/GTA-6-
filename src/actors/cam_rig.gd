@@ -23,6 +23,10 @@ var cine_len := 1.0
 var orbit_center := Vector3.ZERO
 var orbit_radius := 260.0
 var orbit_height := 140.0
+var orbit_look_h := 40.0
+var _hidden: Node3D = null       # character model hidden while the camera is inside it
+var orbit_shift := 0.0      # radians: turns the view right so the subject sits left of a side menu
+var indoor := false          # inside an interior: no water / terrain floor clamp
 var _cur_dist := 3.4
 var _idle_look := 0.0
 var _pos := Vector3.ZERO
@@ -42,6 +46,8 @@ func _ready() -> void:
 
 func set_mode(m: int) -> void:
 	mode = m
+	orbit_shift = 0.0
+	_hide_target(false)
 	match m:
 		Mode.FOOT:
 			dist = 3.4
@@ -63,6 +69,7 @@ func set_mode(m: int) -> void:
 
 func cinematic(from: Transform3D, to: Transform3D, seconds: float) -> void:
 	mode = Mode.CINEMATIC
+	_hide_target(false)
 	cine_from = from
 	cine_to = to
 	cine_t = 0.0
@@ -73,6 +80,8 @@ func _process(dt: float) -> void:
 	if camera == null:
 		return
 	var l := Controls.take_look() * Settings.cam_sensitivity
+	if mode != Mode.FOOT and _hidden != null:
+		_hide_target(false)
 	match mode:
 		Mode.CINEMATIC:
 			cine_t = minf(cine_t + dt, cine_len)
@@ -83,7 +92,9 @@ func _process(dt: float) -> void:
 			yaw += dt * 0.04
 			var p := orbit_center + Vector3(sin(yaw) * orbit_radius, orbit_height, cos(yaw) * orbit_radius)
 			camera.global_position = p
-			camera.look_at(orbit_center + Vector3(0, 40, 0), Vector3.UP)
+			camera.look_at(orbit_center + Vector3(0, orbit_look_h, 0), Vector3.UP)
+			if orbit_shift != 0.0:
+				camera.rotate_object_local(Vector3.UP, -orbit_shift)
 			return
 	if target == null:
 		return
@@ -124,13 +135,21 @@ func _process(dt: float) -> void:
 		var want2 := atan2(-_vel_dir.x, -_vel_dir.z)
 		yaw = lerp_angle(yaw, want2, minf(1.0, dt * 0.6 * clampf(_speed / 4.0, 0.0, 1.0)))
 	var d := dist + (minf(_speed, 40.0) * 0.05 if mode != Mode.FOOT else 0.0)
-	var pivot := focus + Vector3(0, height, 0)
+	var head := focus + Vector3(0, height, 0)
 	var rot := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 	var right := rot.x
-	pivot += right * shoulder
+	var space := get_world_3d().direct_space_state
+	# keep the over-the-shoulder pivot out of walls (tight rooms, alleys)
+	var sh := shoulder
+	if absf(sh) > 0.01:
+		var q0 := PhysicsRayQueryParameters3D.create(head, head + right * (sh + signf(sh) * 0.3), 1 | 16)
+		q0.exclude = exclude
+		var h0 := space.intersect_ray(q0)
+		if h0:
+			sh = signf(sh) * maxf(0.0, head.distance_to(h0["position"]) - 0.3)
+	var pivot := head + right * sh
 	var want_pos := pivot + rot.z * d
 	# collision
-	var space := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(pivot, want_pos + rot.z * 0.3, 1 | 16)
 	q.exclude = exclude
 	var hit := space.intersect_ray(q)
@@ -140,11 +159,29 @@ func _process(dt: float) -> void:
 	_cur_dist = cd if cd < _cur_dist else lerpf(_cur_dist, cd, minf(1.0, dt * 4.0))
 	var pos := pivot + rot.z * _cur_dist
 	# never below the water / terrain surface
-	pos.y = maxf(pos.y, 0.35)
+	if not indoor:
+		pos.y = maxf(pos.y, 0.35)
 	if shake > 0.0:
 		pos += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shake * 0.08
 		shake = maxf(0.0, shake - dt * 2.0)
 	camera.global_position = pos
 	camera.global_basis = rot
+	# hide the character when a wall pushes the camera into their head
+	_hide_target(mode == Mode.FOOT and _cur_dist < 0.75)
 	var fov_t := fov_base + (clampf((_speed - 8.0) * 0.35, 0.0, 12.0) if mode != Mode.FOOT else 0.0)
 	camera.fov = lerpf(camera.fov, fov_t, minf(1.0, dt * 2.0))
+
+
+func _hide_target(on: bool) -> void:
+	var m: Node3D = null
+	if on and target != null:
+		var v: Variant = target.get("model")
+		if v is Node3D:
+			m = v
+	if m == _hidden:
+		return
+	if _hidden != null and is_instance_valid(_hidden):
+		_hidden.visible = true
+	_hidden = m
+	if m != null:
+		m.visible = false

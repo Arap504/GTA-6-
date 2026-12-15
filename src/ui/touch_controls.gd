@@ -11,7 +11,7 @@ const DEFS := [
 	["jump", Vector2(0.915, 0.6), 48.0, "arrow-up", "foot", false, 0, ""],
 	["sprint", Vector2(0.845, 0.8), 58.0, "footprints", "foot", true, 0, ""],
 	["attack", Vector2(0.735, 0.86), 40.0, "zap", "foot", false, 0, ""],
-	["interact", Vector2(0.815, 0.57), 42.0, "hand", "foot", false, 0, ""],
+	["interact", Vector2(0.815, 0.57), 42.0, "hand", "foot,vehicle", false, 0, ""],
 	["enter", Vector2(0.94, 0.4), 42.0, "car", "foot,vehicle", false, 0, ""],
 	["accel", Vector2(0.93, 0.76), 66.0, "arrow-up", "vehicle", true, 1, "GAS"],
 	["brake", Vector2(0.8, 0.81), 58.0, "arrow-down", "vehicle", true, 1, "BRAKE"],
@@ -303,14 +303,15 @@ func _draw() -> void:
 				var isz := r * 0.6
 				draw_texture_rect(w.icon, Rect2(c - Vector2(isz, isz) * 0.5 - Vector2(0, r * 0.28), Vector2(isz, isz)), false, Color(1, 1, 1, 0.9 * a))
 			var fs := int(r * 0.32)
-			draw_string(_font, c + Vector2(-r * 0.6, r * 0.55), w.label, HORIZONTAL_ALIGNMENT_CENTER, r * 1.2, fs, Color(1, 1, 1, 0.85 * a))
+			if fs >= 4 and w.label != "":
+				draw_string(_font, c + Vector2(-r * 0.6, r * 0.55), w.label, HORIZONTAL_ALIGNMENT_CENTER, r * 1.2, fs, Color(1, 1, 1, 0.85 * a))
 		else:
 			draw_circle(c, r, fill)
 			draw_arc(c, r, 0.0, TAU, 48, rim, maxf(1.0, 2.0 * s), true)
 			if w.icon:
 				var isz := r * 0.95
 				draw_texture_rect(w.icon, Rect2(c - Vector2(isz, isz) * 0.5, Vector2(isz, isz)), false, Color(1, 1, 1, 0.92 * a))
-			elif w.label != "":
+			elif w.label != "" and r > 8.0:
 				var fs := int(r * 0.62)
 				draw_string(_font, c + Vector2(-r, fs * 0.36), w.label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(1, 1, 1, 0.9 * a))
 		if editing:

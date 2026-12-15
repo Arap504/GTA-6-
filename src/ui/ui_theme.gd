@@ -84,4 +84,8 @@ static func label(text: String, size := 22, color := TEXT, font: Font = null) ->
 
 
 static func icon(name: String) -> Texture2D:
-	return load("res://assets/icons/%s.svg" % name)
+	var path := "res://assets/icons/%s.svg" % name
+	if not ResourceLoader.exists(path):
+		push_warning("missing icon: " + name)
+		path = "res://assets/icons/circle-help.svg"
+	return load(path)

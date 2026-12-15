@@ -22,6 +22,7 @@ var owned_vehicles: Array = []       # [{model, color, plate, mods{}, garage}]
 var owned_properties: Array = []     # prop ids
 var owned_clothes: Array = []        # clothing item ids
 var home_property := ""              # where the player sleeps / saves
+var inventory := {}                  # item id -> count (medkit, bouquet ...)
 var story := {"chapter": 0, "flags": {}}
 var missions_done: Array = []
 var side_done: Array = []
@@ -141,7 +142,7 @@ func to_dict() -> Dictionary:
 		"properties": owned_properties.duplicate(), "clothes": owned_clothes.duplicate(), "home": home_property,
 		"story": story.duplicate(true), "missions": missions_done.duplicate(), "side": side_done.duplicate(),
 		"rel": relationships.duplicate(), "contacts": contacts.duplicate(), "messages": messages.duplicate(true),
-		"stats": stats.duplicate(), "day": day,
+		"stats": stats.duplicate(), "day": day, "inventory": inventory.duplicate(),
 	}
 
 
@@ -161,6 +162,7 @@ func from_dict(d: Dictionary) -> void:
 	messages = d.get("messages", [])
 	stats = d.get("stats", stats)
 	day = d.get("day", 1)
+	inventory = d.get("inventory", {})
 	money_changed.emit(cash, bank)
 	state_loaded.emit()
 
@@ -180,4 +182,5 @@ func reset_new_game() -> void:
 	messages = []
 	stats = {"distance_walked": 0.0, "distance_driven": 0.0, "playtime": 0.0, "earned": 0, "spent": 0, "wanted_max": 0, "photos": 0}
 	day = 1
+	inventory = {}
 	money_changed.emit(cash, bank)

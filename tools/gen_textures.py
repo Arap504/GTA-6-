@@ -1010,6 +1010,235 @@ def gen_interior():
     print("interior.png", strip.shape)
 
 
+# ------------------------------------------------------------------ decor
+DECOR_CELLS = ["painting_a", "painting_b", "photo_sea", "photo_city", "menu_cafe", "menu_food", "shelf_boxes",
+               "shelf_bottles", "books", "poster_sale", "steel_panel", "tv_screen", "rug", "mirror", "exit_clock",
+               "dealer_banner"]
+
+
+def gen_decor():
+    """4x4 atlas of interior decor: art, photos, menu boards, shelf goods, books, posters, panels."""
+    import random
+    R = random.Random(4242)
+    C, k = 256, 2
+    S = C * k
+    atlas = Image.new("RGB", (C * 4, C * 4), (0, 0, 0))
+    fb = lambda sz: ImageFont.truetype(FONT_BOLD, sz)
+    fs = lambda sz: ImageFont.truetype(FONT_SEMI, sz)
+
+    def canvas(c=(0, 0, 0)):
+        im = Image.new("RGB", (S, S), c)
+        return im, ImageDraw.Draw(im)
+
+    def grain(im, amt=10):
+        a = np.asarray(im).astype(np.float32)
+        a += (np.random.default_rng(R.randint(0, 99999)).standard_normal(a.shape[:2])[:, :, None] * amt)
+        return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+    cells = []
+    # 0 abstract colour fields
+    im, d = canvas((206, 120, 64))
+    d.rectangle([30, 40, S - 30, S * 0.48], fill=(178, 52, 40))
+    d.rectangle([30, S * 0.52, S - 30, S - 40], fill=(236, 170, 86))
+    im = im.filter(ImageFilter.GaussianBlur(9))
+    cells.append(grain(im, 9))
+    # 1 mid-century geometry
+    im, d = canvas((232, 226, 210))
+    for i in range(7):
+        x, y, r = R.randint(40, S - 40), R.randint(40, S - 40), R.randint(40, 150)
+        c = R.choice([(30, 92, 110), (220, 140, 40), (190, 60, 50), (40, 40, 48), (120, 160, 150)])
+        if i % 2:
+            d.ellipse([x - r, y - r, x + r, y + r], fill=c)
+        else:
+            d.rectangle([x - r, y - r // 3, x + r, y + r // 3], fill=c)
+    d.line([0, S * 0.7, S, S * 0.3], fill=(30, 30, 34), width=10)
+    cells.append(grain(im, 6))
+    # 2 sunset sea with palms
+    sky = vgrad(S, 0.0, 0.62, col("#2c3e74") * 255, col("#ffb36b") * 255)[:, :1, :].repeat(S, 1)
+    sea = vgrad(S, 0.6, 1.0, col("#e98f5a") * 255, col("#163a5c") * 255)[:, :1, :].repeat(S, 1)
+    yy = np.arange(S)[:, None, None]
+    arr = np.where(yy < S * 0.62, sky, sea)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    d.ellipse([S * 0.42, S * 0.5, S * 0.58, S * 0.66], fill=(255, 214, 140))
+    d.rectangle([0, S * 0.62, S, S * 0.64], fill=(250, 170, 110))
+    for px in (0.12, 0.84):
+        bx = S * px
+        d.line([bx, S, bx + 30, S * 0.35], fill=(20, 16, 22), width=16)
+        for a in range(7):
+            ang = math.radians(200 + a * 25)
+            d.line([bx + 30, S * 0.35, bx + 30 + math.cos(ang) * 120, S * 0.35 + math.sin(ang) * -60 + 40], fill=(20, 16, 22), width=12)
+    cells.append(grain(im.filter(ImageFilter.GaussianBlur(1.2)), 5))
+    # 3 skyline at dusk
+    arr = vgrad(S, 0.0, 1.0, col("#1d2b4f") * 255, col("#f08a5d") * 255)[:, :1, :].repeat(S, 1)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    x = 0
+    while x < S:
+        w = R.randint(40, 90)
+        h = R.randint(int(S * 0.25), int(S * 0.8))
+        d.rectangle([x, S - h, x + w, S], fill=(22, 24, 34))
+        for wy in range(S - h + 12, S - 8, 18):
+            for wx in range(x + 6, x + w - 6, 12):
+                if R.random() < 0.35:
+                    d.rectangle([wx, wy, wx + 5, wy + 8], fill=(255, 205, 120))
+        x += w + R.randint(2, 10)
+    cells.append(grain(im, 4))
+    # 4 cafe menu board
+    im, d = canvas((28, 30, 30))
+    d.rectangle([12, 12, S - 13, S - 13], outline=(150, 120, 80), width=10)
+    d.text((S // 2, 70), "CAFÉ SOLE", font=fb(78), fill=(255, 214, 150), anchor="mm")
+    items = [("Espresso", "2.50"), ("Cappuccino", "3.80"), ("Flat White", "4.20"), ("Iced Latte", "4.60"),
+             ("Croissant", "3.10"), ("Tostada", "4.90"), ("Fruit Bowl", "5.40")]
+    for i, (n, pr) in enumerate(items):
+        y = 150 + i * 50
+        d.text((60, y), n, font=fs(34), fill=(236, 232, 222))
+        d.text((S - 60, y), pr, font=fs(34), fill=(255, 214, 150), anchor="ra")
+    cells.append(im)
+    # 5 fast-food menu
+    im, d = canvas((24, 22, 22))
+    d.rectangle([0, 0, S, 96], fill=(196, 52, 30))
+    d.text((S // 2, 50), "MENU", font=fb(84), fill=(255, 236, 170), anchor="mm")
+    items = [("Bay Burger", "6.90"), ("Double Stack", "8.90"), ("Chicken Wrap", "7.40"), ("Fries", "2.90"),
+             ("Shake", "3.90"), ("Combo", "11.50")]
+    for i, (n, pr) in enumerate(items):
+        y = 130 + i * 62
+        d.rounded_rectangle([40, y, 120, y + 46], 10, fill=(240, 180, 60))
+        d.text((146, y + 6), n, font=fs(34), fill=(245, 245, 240))
+        d.text((S - 40, y + 6), pr, font=fb(40), fill=(255, 210, 90), anchor="ra")
+    cells.append(im)
+    # 6 shelf of boxes (4 shelves)
+    im, d = canvas((70, 70, 74))
+    for row in range(4):
+        y0 = row * S // 4
+        d.rectangle([0, y0 + S // 4 - 16, S, y0 + S // 4], fill=(205, 205, 210))
+        x = 4
+        while x < S - 10:
+            w = R.randint(30, 62)
+            h = R.randint(S // 4 - 76, S // 4 - 26)
+            c = R.choice([(200, 40, 40), (240, 190, 40), (40, 110, 190), (250, 250, 245), (40, 150, 80),
+                          (230, 110, 40), (120, 60, 140), (30, 30, 30), (240, 120, 150)])
+            d.rectangle([x, y0 + S // 4 - 16 - h, x + w - 3, y0 + S // 4 - 16], fill=c)
+            d.rectangle([x + 4, y0 + S // 4 - 16 - h + 10, x + w - 7, y0 + S // 4 - 16 - h + 22], fill=(250, 250, 250))
+            x += w
+    cells.append(grain(im, 5))
+    # 7 shelf of bottles / cans
+    im, d = canvas((40, 44, 50))
+    for row in range(4):
+        y0 = row * S // 4
+        base = y0 + S // 4 - 12
+        d.rectangle([0, base, S, base + 12], fill=(190, 192, 196))
+        x = 6
+        while x < S - 20:
+            w = R.randint(18, 30)
+            h = R.randint(60, S // 4 - 24)
+            c = R.choice([(40, 120, 60), (160, 40, 40), (230, 140, 30), (60, 90, 170), (220, 220, 225),
+                          (110, 60, 30), (30, 30, 30), (200, 60, 120)])
+            d.rounded_rectangle([x, base - h, x + w, base], 7, fill=c)
+            d.rectangle([x + 3, base - h * 0.6, x + w - 3, base - h * 0.35], fill=(245, 240, 230))
+            x += w + 4
+    cells.append(grain(im, 5))
+    # 8 book spines
+    im, d = canvas((60, 44, 32))
+    for row in range(4):
+        y0 = row * S // 4
+        base = y0 + S // 4 - 10
+        d.rectangle([0, base, S, base + 10], fill=(90, 62, 40))
+        x = 4
+        while x < S - 8:
+            w = R.randint(12, 26)
+            h = R.randint(70, S // 4 - 18)
+            c = R.choice([(120, 30, 30), (30, 60, 100), (40, 80, 50), (190, 160, 90), (60, 40, 70), (200, 200, 190),
+                          (20, 20, 24), (170, 90, 40)])
+            d.rectangle([x, base - h, x + w - 2, base], fill=c)
+            d.rectangle([x + 2, base - h + 12, x + w - 4, base - h + 16], fill=(230, 200, 120))
+            x += w
+    cells.append(grain(im, 5))
+    # 9 boutique poster
+    im, d = canvas((238, 232, 226))
+    d.ellipse([S * 0.25, S * 0.08, S * 0.75, S * 0.58], fill=(214, 170, 150))
+    d.polygon([(S * 0.3, S), (S * 0.38, S * 0.5), (S * 0.62, S * 0.5), (S * 0.7, S)], fill=(40, 40, 44))
+    d.ellipse([S * 0.42, S * 0.2, S * 0.58, S * 0.42], fill=(120, 80, 60))
+    d.rectangle([0, S * 0.74, S, S], fill=(24, 24, 28))
+    d.text((S // 2, S * 0.83), "SUMMER", font=fb(90), fill=(244, 240, 232), anchor="mm")
+    d.text((S // 2, S * 0.93), "NEW COLLECTION", font=fs(30), fill=(236, 120, 110), anchor="mm")
+    cells.append(im)
+    # 10 brushed steel panel with buttons
+    a = 150 + 40 * stretch_noise(S, S, 0.5, 40)
+    arr = np.dstack([a, a * 1.01, a * 1.04])
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    d.rectangle([S * 0.3, 40, S * 0.7, 120], fill=(10, 12, 14))
+    d.text((S // 2, 80), "12", font=fb(64), fill=(255, 120, 40), anchor="mm")
+    for i in range(6):
+        cx, cy = S * (0.38 if i % 2 == 0 else 0.62), 190 + (i // 2) * 90
+        d.ellipse([cx - 32, cy - 32, cx + 32, cy + 32], fill=(90, 92, 96), outline=(220, 220, 225), width=4)
+        d.text((cx, cy), ["L", "R", "1", "2", "3", "4"][i], font=fb(36), fill=(240, 240, 240), anchor="mm")
+    cells.append(im)
+    # 11 TV picture: football on a green pitch
+    im, d = canvas((40, 120, 50))
+    for i in range(8):
+        d.rectangle([i * S // 8, 0, i * S // 8 + S // 16, S], fill=(46, 132, 56))
+    d.rectangle([0, 0, S, S * 0.22], fill=(30, 30, 40))
+    for i in range(160):
+        d.point((R.randint(0, S), R.randint(0, int(S * 0.2))), fill=R.choice([(220, 60, 60), (240, 240, 240), (60, 90, 220)]))
+    d.line([S // 2, S * 0.22, S // 2, S], fill=(235, 235, 235), width=5)
+    d.ellipse([S * 0.38, S * 0.5, S * 0.62, S * 0.74], outline=(235, 235, 235), width=5)
+    for i in range(6):
+        x, y = R.randint(40, S - 40), R.randint(int(S * 0.3), S - 60)
+        d.ellipse([x - 9, y - 9, x + 9, y + 9], fill=R.choice([(220, 40, 40), (240, 240, 240)]))
+    d.rectangle([20, S - 64, S * 0.62, S - 24], fill=(14, 20, 60))
+    d.text((34, S - 58), "SBC  2 - 1  MAR", font=fb(36), fill=(255, 255, 255))
+    cells.append(im.filter(ImageFilter.GaussianBlur(1.0)))
+    # 12 rug
+    im, d = canvas((130, 40, 40))
+    d.rectangle([20, 20, S - 21, S - 21], outline=(220, 190, 120), width=18)
+    d.rectangle([60, 60, S - 61, S - 61], outline=(40, 40, 70), width=10)
+    d.ellipse([S * 0.3, S * 0.3, S * 0.7, S * 0.7], fill=(40, 40, 70))
+    d.ellipse([S * 0.38, S * 0.38, S * 0.62, S * 0.62], fill=(220, 190, 120))
+    for i in range(24):
+        ang = i / 24 * math.tau
+        d.ellipse([S / 2 + math.cos(ang) * 170 - 8, S / 2 + math.sin(ang) * 170 - 8, S / 2 + math.cos(ang) * 170 + 8, S / 2 + math.sin(ang) * 170 + 8], fill=(220, 190, 120))
+    cells.append(grain(im, 14))
+    # 13 mirror
+    t = np.linspace(0, 1, S)
+    a = (180 + 50 * np.add.outer(t, t[::-1]) * 0.5)
+    arr = np.dstack([a * 0.92, a * 0.97, a * 1.02])
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    for i in range(3):
+        d.line([S * (0.2 + i * 0.08), S * 0.9, S * (0.5 + i * 0.08), S * 0.1], fill=(240, 245, 250), width=6 - i * 2)
+    cells.append(im.filter(ImageFilter.GaussianBlur(3)))
+    # 14 exit sign (top) + wall clock (bottom)
+    im, d = canvas((240, 240, 236))
+    d.rectangle([0, 0, S, S // 2], fill=(10, 120, 60))
+    d.text((S // 2, S // 4), "EXIT", font=fb(150), fill=(240, 255, 240), anchor="mm")
+    cx, cy, r = S // 2, S * 3 // 4, S // 4 - 16
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(250, 250, 248), outline=(30, 30, 30), width=12)
+    for i in range(12):
+        ang = i / 12 * math.tau
+        d.line([cx + math.cos(ang) * r * 0.78, cy + math.sin(ang) * r * 0.78, cx + math.cos(ang) * r * 0.9, cy + math.sin(ang) * r * 0.9], fill=(30, 30, 30), width=6)
+    d.line([cx, cy, cx + r * 0.5, cy - r * 0.3], fill=(20, 20, 20), width=8)
+    d.line([cx, cy, cx - r * 0.1, cy - r * 0.75], fill=(20, 20, 20), width=6)
+    cells.append(im)
+    # 15 dealer banner
+    arr = vgrad(S, 0.0, 1.0, col("#101418") * 255, col("#2b3a48") * 255)[:, :1, :].repeat(S, 1)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    d.polygon([(S * 0.08, S * 0.66), (S * 0.22, S * 0.52), (S * 0.5, S * 0.47), (S * 0.75, S * 0.52), (S * 0.93, S * 0.6), (S * 0.93, S * 0.7), (S * 0.08, S * 0.72)], fill=(200, 205, 212))
+    d.ellipse([S * 0.18, S * 0.64, S * 0.32, S * 0.78], fill=(20, 20, 22))
+    d.ellipse([S * 0.68, S * 0.64, S * 0.82, S * 0.78], fill=(20, 20, 22))
+    d.text((S // 2, S * 0.18), "SOLMARE", font=fb(110), fill=(220, 228, 236), anchor="mm")
+    d.text((S // 2, S * 0.32), "MOTORS", font=fs(44), fill=(150, 200, 255), anchor="mm")
+    d.text((S // 2, S * 0.88), "DRIVE THE COAST", font=fs(34), fill=(200, 200, 200), anchor="mm")
+    cells.append(im)
+    for i, c in enumerate(cells):
+        atlas.paste(c.resize((C, C), Image.LANCZOS), ((i % 4) * C, (i // 4) * C))
+    atlas.save(os.path.join(OUT, "decor.png"), optimize=True)
+    write_import_texture("decor.png", repeat=False)
+    print("decor.png", len(cells))
+
+
 def gen_ui_images():
     # soft vignette used by UI overlays
     N = 256
@@ -1024,7 +1253,7 @@ def gen_ui_images():
 if __name__ == "__main__":
     only = sys.argv[1:]
     jobs = [gen_facades, gen_ground, gen_asphalt, gen_foliage, gen_bark, gen_faces, gen_signs, gen_misc,
-            gen_rain, gen_water_normal, gen_noise, gen_vehicle_atlas, gen_interior, gen_ui_images]
+            gen_rain, gen_water_normal, gen_noise, gen_vehicle_atlas, gen_interior, gen_ui_images, gen_decor]
     for j in jobs:
         if not only or j.__name__ in only:
             j()

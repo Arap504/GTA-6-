@@ -62,6 +62,8 @@ var paint := Color(0.6, 0.6, 0.62)
 var paint2 := Color(0.92, 0.92, 0.93)
 var persistent := false          # owned / mission vehicles are never recycled
 var owned := false
+var plate := ""                  # owned vehicles: links the node to its Game.owned_vehicles record
+var armor_k := 1.0               # damage multiplier (body reinforcement upgrades lower it)
 var dirt := 0.0
 
 # driver inputs (player or AI)
@@ -69,6 +71,7 @@ var throttle := 0.0
 var brake_in := 0.0
 var steer_in := 0.0
 var handbrake := false
+var hold := false            # player's car held still (menus): brakes on, gearbox untouched
 var driver: Node = null
 var is_player := false
 var ai_driven := false
@@ -545,10 +548,10 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 
 
 func _drivetrain(dt: float) -> void:
-	if driver == null or wrecked:
+	if driver == null or wrecked or hold:
 		drive_force = 0.0
 		var parked := absf(fwd_speed) < 2.5
-		brake_force = _brake_max * (0.6 if parked else 0.04)
+		brake_force = _brake_max * (0.8 if hold else (0.6 if parked else 0.04))
 		handbrake = parked
 		load_k = 0.0
 		rpm = move_toward(rpm, _idle if (engine_on and not wrecked) else 0.0, dt * 3000.0)
@@ -742,7 +745,7 @@ func _apply_impact(dv: float, lp: Vector3, other: Object, pre_v := Vector3.ZERO)
 	var sev := dv - 2.5
 	if sev <= 0.0:
 		return
-	var dmg := sev * 14.0 + sev * sev * 2.2
+	var dmg := (sev * 14.0 + sev * sev * 2.2) * armor_k
 	if kind == BIKE:
 		dmg *= 0.6
 	health -= dmg
@@ -775,7 +778,7 @@ func _apply_impact(dv: float, lp: Vector3, other: Object, pre_v := Vector3.ZERO)
 func bullet_hit(p: Vector3, amount: float) -> void:
 	if wrecked:
 		return
-	health -= amount
+	health -= amount * armor_k
 	var lp := global_transform.affine_inverse() * p
 	if randf() < 0.35:
 		_add_dent(lp, 0.02)
@@ -889,11 +892,19 @@ func explode() -> void:
 # ================================================================== per-tick logic & visuals
 func _physics_process(dt: float) -> void:
 	if is_player and driver != null:
-		throttle = Controls.throttle
-		brake_in = Controls.brake
-		steer_in = Controls.steer
+		hold = Controls.context == "menu"
+		if hold:
+			throttle = 0.0
+			brake_in = 0.0
+			steer_in = 0.0
+		else:
+			throttle = Controls.throttle
+			brake_in = Controls.brake
+			steer_in = Controls.steer
 		handbrake = Controls.held("handbrake") or Controls.held("jump")
 		horn_on = Controls.held("horn")
+	else:
+		hold = false
 	if not _impacts.is_empty():
 		var q := _impacts.duplicate()
 		_impacts.clear()

@@ -54,6 +54,11 @@ var _pt_i := 0
 var _tt_node := -1
 var _tt_log := 0.0
 var _drive_test := false
+var interiors: InteriorManager
+var garage: Garage
+var _interior_test := ""
+var _menu_test := ""
+var _continue := false
 var _test_veh := ""
 var _test_log_t := 0.0
 
@@ -86,6 +91,14 @@ func _ready() -> void:
 			_drive_test = true
 		elif a.begins_with("veh="):
 			_test_veh = a.substr(4)
+		elif a.begins_with("interior="):
+			_interior_test = a.substr(9)
+		elif a.begins_with("menu="):
+			_menu_test = a.substr(5)
+		elif a == "continue":
+			_continue = true
+		elif a.begins_with("cash="):
+			set_meta("test_cash", int(a.substr(5)))
 	Mats.init()
 	cam = CamRig.new()
 	add_child(cam)
@@ -179,6 +192,19 @@ func _process(_delta: float) -> void:
 
 
 func start_game() -> void:
+	# a normal launch continues the latest save; test runs start fresh unless asked
+	var slot := SaveSys.latest()
+	var loaded := false
+	if slot >= 0 and (_continue or _autoplay < 0.0):
+		loaded = SaveSys.load_game(slot)
+	if not loaded:
+		Game.reset_new_game()
+		Game.owned_properties = ["prop_westbrook_apt"]
+		Game.home_property = "prop_westbrook_apt"
+		SaveSys.pending = {}
+		set_meta("new_game", true)
+	if has_meta("test_cash"):
+		Game.cash = int(get_meta("test_cash"))
 	_find_spawn()
 	if player == null:
 		player = Player.new()
@@ -225,6 +251,10 @@ func start_game() -> void:
 
 
 func _find_spawn() -> void:
+	if SaveSys.pending.has("pos"):
+		_spawn = SaveSys.pending["pos"]
+		_spawn_yaw = float(SaveSys.pending.get("yaw", 0.0)) + PI
+		return
 	var id: int = city.specials.get("prop_westbrook_apt", -1)
 	if id >= 0:
 		var bd = city.buildings[id]
@@ -249,7 +279,27 @@ func _place_player() -> void:
 	cam.set_mode(CamRig.Mode.FOOT)
 	cam.yaw = _spawn_yaw + PI
 	Controls.context = "foot"
-	_spawn_demo_vehicles()
+	if interiors == null:
+		garage = Garage.new()
+		add_child(garage)
+		interiors = InteriorManager.new()
+		add_child(interiors)
+		interiors.setup(self)
+	if not SaveSys.pending.is_empty():
+		var w := SaveSys.pending
+		wenv.hours = float(w.get("hours", 9.0))
+		wenv.day = int(w.get("day", 1))
+		wenv.set_weather(int(w.get("weather", 0)), true)
+		player.health = float(w.get("health", 100.0))
+		SaveSys.pending = {}
+	elif has_meta("new_game"):
+		remove_meta("new_game")
+		# the starting car, parked at the kerb near home
+		var sp := curb_spots(player.global_position, 3, 7.2)
+		if sp.size() > 2:
+			garage.add_vehicle("pico", Color(0.62, 0.63, 0.65), sp[2][0], sp[2][1])
+	if _autoplay >= 0.0 or _test_veh != "":
+		_spawn_demo_vehicles()
 
 
 func _start_ai() -> void:
@@ -371,6 +421,9 @@ func _auto_test(dt: float) -> void:
 	if _police_test:
 		_auto_police(dt)
 		return
+	if _interior_test != "":
+		_auto_interior(dt)
+		return
 	_auto_t += dt
 	var t := _auto_t
 	var mv := Vector2.ZERO
@@ -394,6 +447,70 @@ func _auto_test(dt: float) -> void:
 		get_viewport().get_texture().get_image().save_png(path)
 		printerr("saved ", path, " pos ", player.global_position, " state ", player.state, " vel ", player.velocity, " anim ", player.model.anim.current_animation, " floor ", player.is_on_floor())
 		_auto_shots += 1
+	if _autoplay > 0.0 and t > _autoplay:
+		printerr("autoplay done")
+		get_tree().quit()
+
+
+## Interior test: enter a building (by name, poi, property id or layout), look around, open an
+## interaction menu, exit. "drive:<poi>" drives a car into a workshop instead.
+func _auto_interior(dt: float) -> void:
+	_auto_t += dt
+	var t := _auto_t
+	var key := _interior_test
+	if _auto_shots == 0 and t > 1.0 and not has_meta("it_go"):
+		set_meta("it_go", true)
+		if key.begins_with("drive:"):
+			var poi := key.substr(6)
+			var b: CityData.Building = city.buildings[int(city.poi_list(poi)[0]["building"])]
+			var p := b.door + b.door_dir * 5.0
+			p.y = city.height_at(p.x, p.z) + 0.3
+			var v := vehicles.spawn("velo", p, atan2(b.door_dir.x, b.door_dir.z))
+			player.teleport(p + Vector3(2, 0, 0))
+			player.enter_vehicle(v, 0, true)
+			streamer.focus = p
+			await get_tree().create_timer(0.6).timeout
+			interiors._enter(b, true)
+		elif not interiors.test_enter(key):
+			printerr("interior test: nothing matches ", key)
+	var marks := [3.0, 4.5, 7.0, 9.5, 12.5]
+	if _auto_shots < marks.size() and t >= marks[_auto_shots] and not has_meta("it_busy"):
+		set_meta("it_busy", true)
+		match _auto_shots:
+			0:
+				pass
+			1:
+				if not key.begins_with("drive:"):
+					cam.yaw += PI
+					await get_tree().create_timer(0.5).timeout
+			2:
+				if _menu_test != "":
+					if not interiors.test_action(_menu_test):
+						printerr("interior test: no point ", _menu_test)
+					await get_tree().create_timer(0.8).timeout
+					if interiors.menu.visible and interiors.menu.items.size() > 3:
+						interiors.menu.select(3)
+						await get_tree().create_timer(0.6).timeout
+			3:
+				if interiors.menu.visible:
+					interiors.menu.confirm()
+					await get_tree().create_timer(0.3).timeout
+		DirAccess.make_dir_recursive_absolute(_out_dir)
+		var path := "%s/int_%02d.png" % [_out_dir, _auto_shots]
+		get_viewport().get_texture().get_image().save_png(path)
+		var it: Interior = interiors.current
+		printerr("saved ", path, " pos ", player.global_position, " st ", player.state, " in ", it.title if it else "-", " layout ", it.layout if it else "-",
+			" pts ", it.points.size() if it else 0, " npcs ", it.spots.size() if it else 0, " cash ", Game.cash, " bank ", Game.bank,
+			" menu ", interiors.menu.visible, " ", interiors.menu.items.size(), " floor ", player.is_on_floor(), " cam ", cam.mode)
+		_auto_shots += 1
+		if _auto_shots == 4:
+			if interiors.menu.visible:
+				interiors.menu.close()
+			await get_tree().create_timer(0.4).timeout
+			while interiors.is_busy():
+				await get_tree().create_timer(0.2).timeout
+			interiors._exit()
+		remove_meta("it_busy")
 	if _autoplay > 0.0 and t > _autoplay:
 		printerr("autoplay done")
 		get_tree().quit()

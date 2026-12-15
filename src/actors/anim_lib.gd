@@ -279,6 +279,50 @@ static func _build() -> AnimationLibrary:
 		d["upper_arm.L"] = Vector3(0, 0, -7.0)
 		d["head"] = Vector3(4.0, 0, 0)
 		return d))
+	lib.add_animation("dance", _clip(1.9, true, 16, func(t: float) -> Dictionary:
+		var d := _all_bones_zero()
+		var w := TAU * t
+		var b := absf(sin(w * 2.0))
+		d["hips_pos"] = Vector3(0.05 * sin(w), -0.07 * b, 0)
+		d["hips"] = Vector3(-4.0, 14.0 * sin(w), 6.0 * sin(w))
+		d["spine"] = Vector3(4.0 * b, -8.0 * sin(w), -5.0 * sin(w))
+		d["chest"] = Vector3(0, -6.0 * sin(w), 0)
+		d["head"] = Vector3(-6.0 * b + 3.0, 10.0 * sin(w), 0)
+		d["upper_leg.R"] = Vector3(18.0 * b * maxf(0.0, sin(w)) + 6.0, 0, 5.0)
+		d["lower_leg.R"] = Vector3(-30.0 * b * maxf(0.0, sin(w)) - 8.0, 0, 0)
+		d["upper_leg.L"] = Vector3(18.0 * b * maxf(0.0, -sin(w)) + 6.0, 0, -5.0)
+		d["lower_leg.L"] = Vector3(-30.0 * b * maxf(0.0, -sin(w)) - 8.0, 0, 0)
+		d["upper_arm.R"] = Vector3(40.0 + 50.0 * maxf(0.0, sin(w)), 0, 30.0 + 40.0 * b)
+		d["lower_arm.R"] = Vector3(70.0 + 20.0 * b, 0, 0)
+		d["upper_arm.L"] = Vector3(40.0 + 50.0 * maxf(0.0, -sin(w)), 0, -30.0 - 40.0 * b)
+		d["lower_arm.L"] = Vector3(70.0 + 20.0 * b, 0, 0)
+		return d))
+	lib.add_animation("work", _clip(2.4, true, 12, func(t: float) -> Dictionary:
+		# standing at a counter or a bench, hands busy in front
+		var d := _all_bones_zero()
+		var w := TAU * t
+		d["spine"] = Vector3(-8.0, 0, 0)
+		d["chest"] = Vector3(-6.0, 4.0 * sin(w), 0)
+		d["head"] = Vector3(-16.0, 6.0 * sin(w * 0.5), 0)
+		d["upper_arm.R"] = Vector3(38.0 + 6.0 * sin(w * 2.0), 0, 10.0)
+		d["lower_arm.R"] = Vector3(62.0 + 10.0 * sin(w * 2.0 + 1.0), 0, 0)
+		d["upper_arm.L"] = Vector3(36.0 + 6.0 * sin(w * 2.0 + 2.0), 0, -10.0)
+		d["lower_arm.L"] = Vector3(64.0 + 10.0 * sin(w * 2.0 + 3.0), 0, 0)
+		d["hand.R"] = Vector3(0, 0, 12.0 * sin(w * 4.0))
+		return d))
+	lib.add_animation("lie", _clip(4.0, true, 4, func(t: float) -> Dictionary:
+		# lying on the back (beds, sun loungers): the root is the pelvis on the surface
+		var d := _all_bones_zero()
+		var w := TAU * t
+		d["hips"] = Vector3(90.0, 0, 0)
+		d["hips_pos"] = Vector3(0, -0.86, 0.0)
+		d["chest"] = Vector3(1.5 * sin(w), 0, 0)
+		d["head"] = Vector3(18.0, 0, 0)
+		d["upper_arm.R"] = Vector3(-10.0, 0, 14.0)
+		d["upper_arm.L"] = Vector3(-10.0, 0, -14.0)
+		d["lower_arm.R"] = Vector3(20.0, 0, 0)
+		d["lower_arm.L"] = Vector3(20.0, 0, 0)
+		return d))
 	lib.add_animation("cower", _clip(1.0, true, 8, func(t: float) -> Dictionary:
 		var d := _all_bones_zero()
 		var w := TAU * t

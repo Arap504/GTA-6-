@@ -43,6 +43,7 @@ var _seq := {}
 var seat := 0
 var veh_cam := 0              # 0 chase, 1 far chase, 2 cockpit
 var _stun_t := 0.0
+var indoors := false          # inside an instanced interior (pocket under the city)
 
 
 func _ready() -> void:
@@ -63,10 +64,20 @@ func _ready() -> void:
 	model = CharModel.new()
 	add_child(model)
 	model.setup(Game.player_look)
+	_show_everywhere(model)
+
+
+## The player is drawn on the world layer and the interior layer.
+func _show_everywhere(n: Node) -> void:
+	if n is VisualInstance3D:
+		(n as VisualInstance3D).layers = 1 | IKit.LAYER
+	for c in n.get_children():
+		_show_everywhere(c)
 
 
 func set_look(lk: Dictionary) -> void:
 	model.restyle(lk)
+	_show_everywhere(model)
 
 
 func teleport(p: Vector3, yaw := 0.0) -> void:
@@ -118,7 +129,7 @@ func _physics_process(dt: float) -> void:
 	if city:
 		ground_h = city.height_at(global_position.x, global_position.z)
 	# --- swimming
-	var deep := ground_h < SEA - 1.45
+	var deep := ground_h < SEA - 1.45 and not indoors
 	if state != St.SWIM and deep and global_position.y < SEA - 1.0:
 		state = St.SWIM
 		velocity.y *= 0.2
@@ -193,8 +204,15 @@ func _physics_process(dt: float) -> void:
 	model.position.y = model_y_offset
 	_animate(hv.length(), is_on_floor())
 	# fell out of the world: put back on the ground
-	if global_position.y < -60.0 and city:
-		teleport(Vector3(global_position.x, maxf(city.height_at(global_position.x, global_position.z), SEA) + 2.0, global_position.z), facing)
+	if global_position.y < -60.0 and city and not indoors:
+		# back onto the nearest pavement (straight up could be inside a building)
+		var p := global_position
+		var g: RoadGraph = Game.traffic.get("graph") if Game.traffic != null else null
+		if g != null:
+			var w := g.nearest_walk(p, 200.0)
+			if w >= 0:
+				p = g.w_pos[w]
+		teleport(Vector3(p.x, maxf(city.height_at(p.x, p.z), SEA) + 1.0, p.z), facing)
 
 
 func _turn_to(dir: Vector3, dt: float, rate: float) -> void:
@@ -309,6 +327,13 @@ func heal(full := true) -> void:
 	health_changed.emit(health)
 
 
+func heal_by(amount: float) -> void:
+	if health <= 0.0:
+		return
+	health = minf(100.0, health + amount)
+	health_changed.emit(health)
+
+
 func sit_at(p: Vector3, yaw: float) -> void:
 	state = St.SIT
 	velocity = Vector3.ZERO
@@ -317,6 +342,18 @@ func sit_at(p: Vector3, yaw: float) -> void:
 	model.rotation.y = yaw
 	model.play("sit", 0.4)
 	set_collision_enabled(false)
+
+
+## Lie on a bed: posed by the "lie" clip (root on the mattress), collision off.
+func lie_at(p: Vector3, yaw: float) -> void:
+	sit_at(p, yaw)
+	model.play("lie", 0.3)
+
+
+func get_up_at(p: Vector3, yaw: float) -> void:
+	set_collision_enabled(true)
+	teleport(p, yaw)
+	model.play("idle", 0.2)
 
 
 func stand_up() -> void:

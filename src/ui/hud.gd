@@ -21,6 +21,8 @@ var toast_box: VBoxContainer
 var minimap_slot: Control
 var speedo: Speedo
 var _prompt_t := 0.0
+var interact_text := ""      # set by the interaction system (doors, shops, ATMs ...)
+var top_right: Control
 var _sub_t := 0.0
 var _toasts: Array = []
 var _star_t := 0.0
@@ -51,6 +53,7 @@ func _ready() -> void:
 	tr.add_theme_constant_override("separation", 0)
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(tr)
+	top_right = tr
 	lbl_time = UiTheme.label("09:00", 30, UiTheme.TEXT, UiTheme.font_title)
 	lbl_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lbl_time.add_theme_constant_override("outline_size", 6)
@@ -109,19 +112,28 @@ func _ready() -> void:
 
 	# --- objective (top centre) and subtitles (bottom centre)
 	lbl_objective = UiTheme.label("", 24, UiTheme.TEXT, UiTheme.font_semi)
-	lbl_objective.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	lbl_objective.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_objective.position = Vector2(-450, 22)
-	lbl_objective.size = Vector2(900, 40)
+	lbl_objective.anchor_left = 0.5
+	lbl_objective.anchor_right = 0.5
+	lbl_objective.offset_left = -450
+	lbl_objective.offset_right = 450
+	lbl_objective.offset_top = 22
+	lbl_objective.offset_bottom = 62
 	lbl_objective.add_theme_constant_override("outline_size", 7)
 	lbl_objective.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	root.add_child(lbl_objective)
 	sub_panel = PanelContainer.new()
 	sub_panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0, 0, 0, 0.55), 12))
-	sub_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	sub_panel.anchor_left = 0.5
+	sub_panel.anchor_right = 0.5
+	sub_panel.anchor_top = 1.0
+	sub_panel.anchor_bottom = 1.0
+	sub_panel.offset_left = -520
+	sub_panel.offset_right = 520
+	sub_panel.offset_top = -205
+	sub_panel.offset_bottom = -160
 	sub_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	sub_panel.position = Vector2(-520, -190)
-	sub_panel.custom_minimum_size = Vector2(1040, 0)
+	sub_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	sub_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl_subtitle = UiTheme.label("", 24, UiTheme.TEXT, UiTheme.font_semi)
 	lbl_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -288,10 +300,12 @@ func _process(delta: float) -> void:
 		if _prompt_t <= 0.0:
 			_prompt_t = 0.2
 			var txt := ""
-			if pl.state == Player.St.GROUND and Game.vehicles:
+			if pl.state == Player.St.GROUND and Game.vehicles and not pl.indoors:
 				var v := Game.vehicles.find_enterable(pl.global_position, Player.ENTER_REACH)
 				if v:
 					txt = ("Get on " if v.kind == VehicleSpecs.Body.BIKE else "Enter ") + String(v.spec.get("name", "vehicle"))
+			if interact_text != "":
+				txt = interact_text if txt == "" else interact_text + "\n" + txt
 			if txt != lbl_prompt.text or prompt_panel.visible != (txt != ""):
 				prompt(txt)
 	lbl_fps.visible = Settings.show_fps

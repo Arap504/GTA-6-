@@ -35,6 +35,7 @@ var night := 0.0
 var sun_vec := Vector3.UP
 var camera: Camera3D
 var sheltered := false        # camera under a roof / in a tunnel: hide rain
+var indoor := false           # inside an interior: no sun, sky light, fog or rain
 var quality := 1
 
 var sun: DirectionalLight3D
@@ -282,7 +283,7 @@ func _process(delta: float) -> void:
 	if camera:
 		var cp := camera.global_position
 		water.global_position = Vector3(snappedf(cp.x, 16.0), 0.0, snappedf(cp.z, 16.0))
-		rain_fx.visible = rain > 0.03 and not sheltered and cp.y > -1.0
+		rain_fx.visible = rain > 0.03 and not sheltered and not indoor and cp.y > -1.0
 		if rain_fx.visible:
 			rain_fx.global_position = cp + Vector3(0, 2.0, 0)
 			rain_mat.set_shader_parameter("intensity", rain)
@@ -290,6 +291,10 @@ func _process(delta: float) -> void:
 	if _env_t <= 0.0 or flash > 0.0:
 		_env_t = 0.1
 		_apply(false)
+
+
+func refresh() -> void:
+	_apply(true)
 
 
 func _pick_weather() -> void:
@@ -361,3 +366,16 @@ func _apply(_force: bool) -> void:
 	env.ambient_light_energy = lerpf(0.55, 1.0, day_f) * (1.0 - dark * 0.25) + flash
 	env.tonemap_exposure = lerpf(1.55, 1.0, day_f) * (1.0 + dark * 0.25)
 	water_mat.set_shader_parameter("storm", clampf((wind_strength - 0.6) * 2.5, 0.0, 1.0))
+	# interiors: lit by their own lamps and window light
+	sun.visible = not indoor
+	water.visible = not indoor
+	if indoor:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.66, 0.62, 0.56).lerp(Color(0.4, 0.42, 0.5), night * 0.5)
+		env.ambient_light_energy = lerpf(0.62, 0.42, night)
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		env.fog_density = 0.0
+		env.tonemap_exposure = 1.08
+	else:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
