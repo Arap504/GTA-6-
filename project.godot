@@ -107,6 +107,10 @@ sky_refl={
 "type": "vec3",
 "value": Vector3(0.5, 0.55, 0.6)
 }
+rain_now={
+"type": "float",
+"value": 0.0
+}
 
 [internationalization]
 

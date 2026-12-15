@@ -51,8 +51,10 @@ vec3 apply_puddle(float pw, vec3 at, vec3 cam, mat4 view, float enclosed, float 
 	}
 	vec3 vdir = normalize(at - cam);
 	vec3 R = reflect(vdir, nw);
-	float fres = 0.03 + 0.97 * pow(1.0 - clamp(-vdir.y, 0.0, 1.0), 5.0);
-	albedo *= 1.0 - 0.65 * pw;
+	// (the base reflectance is lifted above water's 2-3 %: the fake sky here is far dimmer relative
+	// to the ground than a real overcast sky, and puddles would otherwise read as black holes)
+	float fres = 0.07 + 0.93 * pow(1.0 - clamp(-vdir.y, 0.0, 1.0), 5.0);
+	albedo *= 1.0 - 0.45 * pw;
 	rough = mix(rough, 0.18, pw);
 	spec = mix(spec, 0.12, pw);
 	return puddle_env(R, enclosed) * fres * pw;

@@ -48,7 +48,8 @@ void fragment() {
 	}
 	float spec = 0.4;
 	if (wetness > 0.01) {
-		col *= 1.0 - 0.32 * wetness;
+		// soaked paving and soil turn much darker than grass
+		col *= 1.0 - wetness * mix(0.28, 0.52, pool);
 		rough = mix(rough, mix(0.75, 0.32, pool), wetness);
 		float pw = smoothstep(0.58, 0.72, texture(noise_tex, wpos.xz / 21.0).g) * pool * smoothstep(0.3, 0.75, wetness);
 		if (pw > 0.005) {

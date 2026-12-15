@@ -10,6 +10,57 @@ instance uniform vec3 paint2_col : source_color = vec3(0.92, 0.92, 0.93);
 instance uniform vec4 lights = vec4(0.0);   // x head 0/1/2, y brake, z indicator bits (1 L, 2 R), w reverse
 instance uniform vec4 misc = vec4(0.0);     // x dirt, y burnt, z siren, w engine running
 instance uniform float metallic_paint = 0.45;
+// Wipers. y > 0: running, x = seconds since this run started, y = cycle period, z = share of the
+// cycle spent sweeping (1 = continuous, less = intermittent), w = seconds the glass went unwiped
+// before the run. y < 0: free running on TIME (traffic), period -y, x = phase offset in seconds.
+// y = 0: parked, x = seconds since parking.
+instance uniform vec4 wiper = vec4(1000.0, 0.0, 1.0, 0.0);
+
+// Windshield frame in model space (per model): base = bottom centre of the glass, w = half width;
+// up = unit vector up the glass, w = slant length; wiper_geo = pivot offsets across the car (driver,
+// passenger) and blade reach. The pivots sit just below the glass on the cowl.
+uniform vec4 ws_base = vec4(0.0, 1.0, -0.8, 0.6);
+uniform vec4 ws_up = vec4(0.0, 0.53, 0.85, 0.9);
+uniform vec4 wiper_geo = vec4(0.0);
+const float WIPER_SWEEP = 1.6;
+const float WIPER_DROP = 0.035;
+
+vec3 ws_normal() {
+	return vec3(0.0, ws_up.z, -ws_up.y);
+}
+
+vec3 wiper_pivot(int k) {
+	return ws_base.xyz + vec3(k == 0 ? wiper_geo.x : wiper_geo.y, 0.0, 0.0) - ws_up.xyz * WIPER_DROP;
+}
+
+// Seconds into the current wiper cycle (and the cycle period); period 0 when parked.
+vec2 wiper_clock() {
+	if (wiper.y > 0.0) {
+		return vec2(wiper.x, wiper.y);
+	}
+	if (wiper.y < 0.0) {
+		return vec2(TIME + wiper.x, -wiper.y);
+	}
+	return vec2(wiper.x, 0.0);
+}
+
+float wiper_angle() {
+	vec2 ck = wiper_clock();
+	if (ck.y <= 0.0) {
+		return 0.0;
+	}
+	float c = fract(ck.x / ck.y);
+	if (c >= wiper.z) {
+		return 0.0;
+	}
+	return WIPER_SWEEP * 0.5 * (1.0 - cos(6.2831853 * c / wiper.z));
+}
+
+vec3 rot_axis(vec3 v, vec3 k, float a) {
+	float c = cos(a);
+	float s = sin(a);
+	return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+}
 
 vec3 apply_dent(vec3 p, vec4 d, inout vec3 nrm) {
 	if (d.w <= 0.0) {

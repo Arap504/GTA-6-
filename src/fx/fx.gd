@@ -34,6 +34,7 @@ static func _quad(additive: bool) -> QuadMesh:
 	if additive:
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.disable_fog = true   # fog would add its colour to additive quads
 	else:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
 		m.roughness = 1.0

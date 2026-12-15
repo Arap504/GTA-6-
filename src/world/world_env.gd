@@ -362,6 +362,7 @@ func _apply(_force: bool) -> void:
 	env.fog_light_color = hor
 	RenderingServer.global_shader_parameter_set("sky_refl", Vector3(hor.r, hor.g, hor.b) * (1.0 + flash * 2.0))
 	RenderingServer.global_shader_parameter_set("rain_ripple", 0.0 if indoor or quality < 1 else rain)
+	RenderingServer.global_shader_parameter_set("rain_now", 0.0 if indoor or sheltered else rain)
 	env.fog_density = 0.00026 + rain * 0.0016 + fog * 0.0065
 	env.fog_sky_affect = 0.15 + fog * 0.8 + rain * 0.3
 	env.fog_sun_scatter = 0.25 * day_f * (1.0 - dark)

@@ -4,7 +4,7 @@
 // VERTEX = ground point under the light, UV = corner (x -1..1, y 0..1), UV2.x = light height,
 // UV2.y = brightness, COLOR = light colour, NORMAL = the way the light shines (UP = all round).
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, skip_vertex_transform;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, skip_vertex_transform, fog_disabled;
 
 global uniform float night;
 global uniform float wetness;

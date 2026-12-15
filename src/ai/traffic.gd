@@ -83,6 +83,8 @@ class Agent:
 	var ind := 0
 	var lights := Vector4(-1, -1, -1, -1)
 	var misc := Vector4(-1, -1, -1, -1)
+	var wipe := Vector4(-1, -1, -1, -1)
+	var wipe_off := 0.0
 	var think_i := 0
 	var think_acc := 0.0
 	var len := 1.0          # cached data of the current lane
@@ -139,6 +141,8 @@ var _park_spots: Array = []         # [pos, yaw] candidate parking places
 var _park_used := {}                # spot index -> agent
 var _park_chunks := {}              # Vector2i -> PackedInt32Array of spot indices
 var _night := false
+var _wipers := Vector2.ZERO       # traffic wiper (period, sweep share) for the current rain, 0 = off
+const WIPER_PARKED := Vector4(1000.0, 0.0, 1.0, 0.0)
 var _col_shapes := {}
 var _drivers := {}                  # "<look>|<clip>" -> ArrayMesh
 var _mix_total := 0.0
@@ -223,6 +227,9 @@ func _tick(dt: float) -> void:
 		_cam_f = -_cam.global_basis.z
 	_night = Game.wenv != null and (float(Game.wenv.night) > 0.35 or float(Game.wenv.fog) > 0.5)
 	_slow = 0.9 if Game.wenv != null and float(Game.wenv.wet) > 0.5 else 1.0
+	var rain: float = float(Game.wenv.rain) if Game.wenv != null and not bool(Game.wenv.indoor) else 0.0
+	_wipers = Vector2(0.95, 1.0) if rain > 0.75 else (Vector2(1.35, 1.0) if rain > 0.3 else (Vector2(3.6, 0.34) if rain > 0.06 else Vector2.ZERO))
+	_night = _night or rain > 0.3     # headlights on in heavy rain as well
 	_streamer = Game.streamer as WorldStreamer
 	_gather_sirens()
 	_gather_obstacles()
@@ -1034,6 +1041,12 @@ func _push_lights(A: Agent) -> void:
 	if m != A.misc:
 		A.misc = m
 		_set_param(A, "misc", m)
+	# wipers run on the shader clock (negative period), each car at its own phase
+	var wp := WIPER_PARKED if _wipers.x <= 0.0 else Vector4(A.wipe_off, -_wipers.x, _wipers.y, 0.0)
+	if wp != A.wipe:
+		A.wipe = wp
+		if A.body_mi:
+			A.body_mi.set_instance_shader_parameter("wiper", wp)
 
 
 func _set_param(A: Agent, p: String, val: Variant) -> void:
@@ -1085,6 +1098,8 @@ func _make_rail_visual(A: Agent) -> void:
 		A.wheel_mis.append(wn.get_child(0) as MeshInstance3D)
 	A.lights = Vector4(-1, -1, -1, -1)
 	A.misc = Vector4(-1, -1, -1, -1)
+	A.wipe = Vector4(-1, -1, -1, -1)
+	A.wipe_off = randf() * 9.0
 	_set_param(A, "paint_col", A.paint)
 	_set_param(A, "paint2_col", A.paint2)
 	for i in 4:
@@ -1321,6 +1336,8 @@ func _try_park() -> bool:
 	A.lights = Vector4(-1, -1, -1, -1)
 	_set_param(A, "lights", Vector4.ZERO)
 	_set_param(A, "misc", Vector4(0.15, 0, 0, 0))
+	if A.body_mi:
+		A.body_mi.set_instance_shader_parameter("wiper", WIPER_PARKED)
 	agents.append(A)
 	return true
 

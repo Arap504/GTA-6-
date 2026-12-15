@@ -39,6 +39,16 @@ void vertex() {
 		v_lights = vec4(mod(bits, 2.0), mod(floor(bits / 2.0), 2.0), mod(floor(bits / 4.0), 4.0), mod(floor(bits / 16.0), 2.0));
 		v_misc = vec4(0.0, 0.0, mod(floor(bits / 32.0), 2.0), 1.0);
 	} else {
+		if (slot >= 25) {
+			// wiper arm + blade: swing about the pivot on the windshield normal
+			float a = wiper_angle();
+			if (a > 0.0) {
+				vec3 piv = wiper_pivot(slot - 25);
+				vec3 k = ws_normal();
+				VERTEX = piv + rot_axis(VERTEX - piv, k, a);
+				NORMAL = rot_axis(NORMAL, k, a);
+			}
+		}
 		vec3 nrm = NORMAL;
 		VERTEX = dents(VERTEX, nrm);
 		NORMAL = nrm;
@@ -164,6 +174,10 @@ void fragment() {
 			vec3 c = lp.x < -0.05 ? vec3(1.0, 0.05, 0.03) : (lp.x > 0.05 ? vec3(0.05, 1.0, 0.25) : vec3(1.0));
 			alb = c * 0.3; rough = 0.1; em = c * (night * 5.0 + 0.3);
 			break; }
+		case 25:
+		case 26:
+			alb = vec3(0.02, 0.02, 0.022); rough = 0.5;
+			break;
 	}
 	if (exterior) {
 		float nz = texture(noise_tex, lp.xz * 0.9 + vec2(lp.y * 0.3)).r;

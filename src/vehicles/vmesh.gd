@@ -4,7 +4,8 @@ extends RefCounted
 ## occlusion factor. Front faces follow Godot's convention: (c - a) x (b - a) points outward.
 
 enum Slot { PAINT, PAINT2, TRIM, CHROME, RUBBER, RIM, INTERIOR, SEAT, HEADLINER, HEADLIGHT, TAILLIGHT,
-	INDICATOR, REVERSE, PLATE, GRILLE, SIREN, UNDER, DECAL, GAUGES, MIRROR, DISC, SIGN, CARBON, WOOD, LAMP }
+	INDICATOR, REVERSE, PLATE, GRILLE, SIREN, UNDER, DECAL, GAUGES, MIRROR, DISC, SIGN, CARBON, WOOD, LAMP,
+	WIPER_D, WIPER_P }
 
 var v := PackedVector3Array()
 var n := PackedVector3Array()

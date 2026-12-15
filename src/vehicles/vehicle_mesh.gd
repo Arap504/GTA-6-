@@ -8,6 +8,7 @@ extends RefCounted
 ## Local frame: x right, y up (0 = ground with wheels at rest), forward = -z, origin mid-wheelbase.
 
 const SL := VMesh.Slot
+const WIPER_DROP := 0.035   # wiper pivots sit this far below the windshield (matches the shader)
 
 
 class Model:
@@ -30,6 +31,9 @@ class Model:
 	var tail_pos: Array[Vector3] = []
 	var livery_a := Vector4.ZERO
 	var livery_b := Vector4.ZERO
+	var ws_base := Vector4(0.0, 1.0, -0.8, 0.6)     # windshield frame + wipers (vehicle_dent.gdshaderinc)
+	var ws_up := Vector4(0.0, 0.53, 0.85, 0.9)
+	var wiper_geo := Vector4.ZERO                 # zero = no wipers
 	var interior_col := Color(0.15, 0.15, 0.155)
 	var seat_col := Color(0.13, 0.12, 0.115)
 	var rim_col := Color(0.72, 0.73, 0.75)
@@ -122,6 +126,10 @@ static func _make_materials(m: Model) -> void:
 	m.mat_glass = ShaderMaterial.new()
 	m.mat_glass.shader = _glass_shader
 	m.mat_glass.render_priority = 1
+	for mat: ShaderMaterial in [m.mat_body, m.mat_glass]:
+		mat.set_shader_parameter("ws_base", m.ws_base)
+		mat.set_shader_parameter("ws_up", m.ws_up)
+		mat.set_shader_parameter("wiper_geo", m.wiper_geo)
 	# bake the materials into every surface so instances need no overrides
 	var meshes: Array[ArrayMesh] = [m.body, m.steer_mesh, m.wheel_mesh, m.wheel_mesh_rear]
 	for d: Dictionary in m.doors:
@@ -931,6 +939,41 @@ class _Car:
 			rect.position + rect.size * Vector2(ua, 1), rect.position + rect.size * Vector2(ub, 1),
 			rect.position + rect.size * Vector2(ub, 0), rect.position + rect.size * Vector2(ua, 0))
 
+	## Windshield frame + tandem wiper arms (left-hand drive: both blades park along the cowl pointing
+	## left and sweep up together). The arms use the WIPER_D / WIPER_P slots so the body shader swings
+	## them about their pivots; the glass shader clears beads with the same geometry
+	## (vehicle_dent.gdshaderinc: ws_base, ws_up, wiper_geo, WIPER_DROP).
+	func _wipers() -> void:
+		var b := gh_section(ws0 + 0.02)[6]
+		var t := gh_section(ws1 - 0.02)[6]
+		var up := t - b
+		var slant := maxf(up.length(), 0.05)
+		up /= slant
+		var hw_ws := maxf(half_w(ws0 + 0.1) * gh_in * tumble - 0.065, 0.25)
+		var off_d := 0.2 * hw_ws
+		var off_p := 0.88 * hw_ws
+		var reach_d := minf(1.2 * hw_ws, 0.9 * slant)
+		var reach_p := minf(0.92 * hw_ws, 0.75 * slant)
+		m.ws_base = Vector4(b.x, b.y, b.z, hw_ws)
+		m.ws_up = Vector4(up.x, up.y, up.z, slant)
+		m.wiper_geo = Vector4(off_d, off_p, reach_d, reach_p)
+		var nrm := Vector3(0.0, up.z, -up.y)
+		var along := Vector3.LEFT
+		var bs := Basis(along, nrm, along.cross(nrm))
+		for k in 2:
+			var slot := SL.WIPER_D if k == 0 else SL.WIPER_P
+			var reach := reach_d if k == 0 else reach_p
+			var piv := b + Vector3(off_d if k == 0 else off_p, 0.0, 0.0) - up * WIPER_DROP
+			# spindle cap, arm out to the blade's middle, then the blade with its rubber edge
+			body.cylinder(piv - nrm * 0.01, piv + nrm * 0.028, 0.017, slot, 8)
+			var arm_len := reach * 0.62
+			body.box(piv + along * arm_len * 0.5 + nrm * 0.03, Vector3(arm_len, 0.012, 0.016), slot, bs)
+			var r0 := reach * 0.3
+			var bl := reach - r0
+			var bc := piv + along * (r0 + bl * 0.5)
+			body.box(bc + nrm * 0.019, Vector3(bl, 0.012, 0.02), slot, bs)
+			body.box(bc + nrm * 0.008, Vector3(bl, 0.012, 0.006), slot, bs)
+
 	func _lights_and_details() -> void:
 		var hl := VehicleMesh.cell(4)
 		var tl := VehicleMesh.cell(5)
@@ -1006,10 +1049,7 @@ class _Car:
 				body.cylinder(Vector3(ex, ey, zf + L - 0.12), Vector3(ex, ey, zf + L + 0.03), 0.04 if not sporty else 0.05, SL.CHROME, 10, -1.0, false)
 				body.cylinder(Vector3(ex, ey, zf + L + 0.028), Vector3(ex, ey, zf + L - 0.05), 0.03, SL.UNDER, 10, -1.0, true, 0.2)
 		# --- wipers
-		var wy := y_top(ws0) + 0.025
-		for sd: int in [-1, 1]:
-			var wx := 0.32 * sd - 0.1
-			body.box(Vector3(wx, wy, zf + ws0 + 0.05), Vector3(0.52, 0.012, 0.018), SL.TRIM, Basis(Vector3.UP, 0.08 * sd))
+		_wipers()
 		# --- spoilers
 		var sp: int = s["spoiler"]
 		if sp == 1:

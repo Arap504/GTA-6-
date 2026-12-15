@@ -140,6 +140,9 @@ var _buoy := PackedVector3Array()
 var _prop := Vector3.ZERO
 var _lights_v := Vector4(-1, -1, -1, -1)
 var _misc_v := Vector4(-1, -1, -1, -1)
+# wipers (vehicle_dent.gdshaderinc `wiper`): run age, period, sweep share, unwiped time before the run;
+# period 0 = parked with x = seconds since parking
+var _wipe := Vector4(1000.0, 0.0, 1.0, 0.0)
 var _smoke: GPUParticles3D
 var _fire: GPUParticles3D
 var _head: SpotLight3D
@@ -954,6 +957,7 @@ func _physics_process(dt: float) -> void:
 	_auto_indicators()
 	_damage_fx(dt)
 	_push_state(false)
+	_update_wipers(dt)
 	_update_headlight()
 	_rest_logic(dt)
 
@@ -1042,6 +1046,42 @@ func _push_state(force: bool) -> void:
 		_misc_v = m
 		for p in parts:
 			p.set_instance_shader_parameter("misc", m)
+
+
+## Wiper speed follows the rain: intermittent in drizzle, normal, fast in a downpour. Speed changes
+## and parking wait for the blades to come back to rest, so the motion never jumps.
+func _update_wipers(dt: float) -> void:
+	if model.wiper_geo.z <= 0.0 or body_mi == null:
+		return
+	var want := Vector2.ZERO
+	var wenv := Game.wenv
+	if driver != null and engine_on and not wrecked and wenv != null and not wenv.indoor:
+		var r: float = wenv.rain
+		if r > 0.75:
+			want = Vector2(0.95, 1.0)
+		elif r > 0.3:
+			want = Vector2(1.35, 1.0)
+		elif r > 0.06:
+			want = Vector2(3.6, 0.34)
+	if _wipe.y <= 0.0:
+		if want.x > 0.0:
+			_wipe = Vector4(0.0, want.x, want.y, _wipe.x + 0.5)
+		elif _wipe.x < 120.0:
+			_wipe.x += dt
+		else:
+			return
+	else:
+		var cyc := floorf(_wipe.x / _wipe.y)
+		_wipe.x += dt
+		if floorf(_wipe.x / _wipe.y) != cyc and Vector2(_wipe.y, _wipe.z) != want:
+			# a cycle just ended with the blades at rest: change speed or park
+			if want.x > 0.0:
+				_wipe = Vector4(0.0, want.x, want.y, _wipe.y * 0.5)
+			else:
+				_wipe = Vector4(0.0, 0.0, 1.0, 0.0)
+		elif _wipe.x > 600.0:
+			_wipe.x = fmod(_wipe.x, _wipe.y) + _wipe.y * 20.0
+	body_mi.set_instance_shader_parameter("wiper", _wipe)
 
 
 func _update_headlight() -> void:
