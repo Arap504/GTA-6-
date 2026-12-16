@@ -45,6 +45,11 @@ var main: Node
 
 var _root: Control
 var _stage: LoadingStage
+var _word: _Wordmark
+var _word_group: CanvasGroup
+var _word_fill: ShaderMaterial
+var _word_prev := 0
+var _word_interval := 1.3      # seconds between letters (boot); quicker when a game loads
 var _intro: Control
 var _load: Control
 var _title: Control
@@ -94,9 +99,6 @@ func _ready() -> void:
 	_root.theme = UiTheme.get_theme()
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_root)
-	_stage = LoadingStage.new()
-	_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.add_child(_stage)
 	_build_loading()
 	_build_title()
 	_build_intro()
@@ -157,73 +159,63 @@ func _build_intro() -> void:
 
 
 func _build_loading() -> void:
+	# black screen; the REDLINE I letters arrive one by one, filled with moving heat streaks
 	_load = Control.new()
 	_load.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_load.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_load)
-	var grad := _Bottom.new()
-	grad.set_anchors_preset(Control.PRESET_FULL_RECT)
-	grad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_load.add_child(grad)
-	var logo := _Logo.new()
-	logo.compact = true
-	logo.position = Vector2(48, 36)
-	logo.size = Vector2(360, 90)
-	_load.add_child(logo)
-	# bottom block: card title, subtitle, tip, progress
-	var box := VBoxContainer.new()
-	box.anchor_left = 0.0
-	box.anchor_right = 1.0
-	box.anchor_top = 1.0
-	box.anchor_bottom = 1.0
-	box.offset_left = 56
-	box.offset_right = -56
-	box.offset_top = -250
-	box.offset_bottom = -36
-	box.add_theme_constant_override("separation", 6)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_load.add_child(box)
-	_lbl_card = _lbl("", 64, UiTheme.TEXT, UiTheme.font_title)
-	_lbl_card.add_theme_constant_override("outline_size", 0)
-	box.add_child(_lbl_card)
-	_lbl_card_sub = _lbl("", 22, Color(1, 1, 1, 0.78), UiTheme.font_semi)
-	box.add_child(_lbl_card_sub)
-	var sp := Control.new()
-	sp.custom_minimum_size = Vector2(0, 14)
-	box.add_child(sp)
-	var tip_row := HBoxContainer.new()
-	tip_row.add_theme_constant_override("separation", 12)
-	box.add_child(tip_row)
-	var tip_tag := PanelContainer.new()
-	tip_tag.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.ACCENT2, 6))
-	var tt := _lbl("TIP", 15, Color(0.08, 0.05, 0.02), UiTheme.font_bold)
-	tt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tip_tag.add_child(tt)
-	tip_tag.custom_minimum_size = Vector2(52, 0)
-	tip_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tip_row.add_child(tip_tag)
-	_lbl_tip = _lbl("", 19, Color(1, 1, 1, 0.86), UiTheme.font_body)
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_load.add_child(bg)
+	_word_group = CanvasGroup.new()
+	_word_fill = ShaderMaterial.new()
+	_word_fill.shader = load("res://src/shaders/redline_fill.gdshader")
+	_word_group.material = _word_fill
+	_load.add_child(_word_group)
+	_word = _Wordmark.new()
+	_word.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_word_group.add_child(_word)
+	# small print at the bottom: tip, then the spinner, what is loading and the percentage
+	_lbl_tip = _lbl("", 17, Color(1, 1, 1, 0.5), UiTheme.font_body)
+	_lbl_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lbl_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_lbl_tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tip_row.add_child(_lbl_tip)
-	var sp2 := Control.new()
-	sp2.custom_minimum_size = Vector2(0, 10)
-	box.add_child(sp2)
+	_lbl_tip.anchor_left = 0.15
+	_lbl_tip.anchor_right = 0.85
+	_lbl_tip.anchor_top = 1.0
+	_lbl_tip.anchor_bottom = 1.0
+	_lbl_tip.offset_top = -120
+	_lbl_tip.offset_bottom = -70
+	_load.add_child(_lbl_tip)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	box.add_child(row)
-	_spinner = _Spinner.new()
-	_spinner.custom_minimum_size = Vector2(30, 30)
-	row.add_child(_spinner)
-	_lbl_stage = _lbl("", 17, Color(1, 1, 1, 0.75), UiTheme.font_semi)
-	_lbl_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.anchor_left = 1.0
+	row.anchor_right = 1.0
+	row.anchor_top = 1.0
+	row.anchor_bottom = 1.0
+	row.offset_left = -420
+	row.offset_right = -36
+	row.offset_top = -64
+	row.offset_bottom = -28
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_load.add_child(row)
+	_lbl_stage = _lbl("", 15, Color(1, 1, 1, 0.55), UiTheme.font_semi)
 	_lbl_stage.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(_lbl_stage)
-	_lbl_pct = _lbl("0%", 26, UiTheme.TEXT, UiTheme.font_title)
+	_lbl_pct = _lbl("0%", 18, Color(1, 1, 1, 0.7), UiTheme.font_title)
+	_lbl_pct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(_lbl_pct)
+	_spinner = _Spinner.new()
+	_spinner.custom_minimum_size = Vector2(26, 26)
+	_spinner.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_spinner)
 	_bar = _Bar.new()
-	_bar.custom_minimum_size = Vector2(0, 8)
-	box.add_child(_bar)
+	_bar.visible = false
+	_load.add_child(_bar)
+	_lbl_card = _lbl("", 10, Color.WHITE, UiTheme.font_semi)
+	_lbl_card_sub = _lbl("", 10, Color.WHITE, UiTheme.font_semi)
 
 
 func _build_title() -> void:
@@ -400,7 +392,7 @@ func _open_credits() -> void:
 	var s := _sheet(tr("CREDITS"))
 	var vb: VBoxContainer = s[1]
 	var lines := [
-		["GRAND OPEN WORLD", ""],
+		["REDLINE I", ""],
 		["An Iron Games Studios production", ""],
 		["", ""],
 		["Design, code, world and vehicles", "Iron Games Studios"],
@@ -435,9 +427,16 @@ func _ask_new() -> void:
 
 
 # ================================================================== views
+func view_prev_not_loading(_v: int) -> bool:
+	return _word != null and _word_prev != View.LOADING
+
+
 func _show(v: int) -> void:
+	_word_prev = view
 	view = v
 	_intro.visible = v == View.INTRO
+	if v == View.LOADING and view_prev_not_loading(v):
+		_word.restart()
 	if _leak_vp != null:
 		_leak_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if v == View.INTRO else SubViewport.UPDATE_DISABLED
 	_load.visible = v == View.LOADING
@@ -514,6 +513,7 @@ func _start(new_game: bool) -> void:
 	if _busy:
 		return
 	_fade(func() -> void:
+		_word_interval = 0.6
 		_show(View.LOADING)
 		progress = 0.0
 		start_requested.emit(new_game))
@@ -564,7 +564,7 @@ func _test_shots() -> void:
 		_shot_next = _t + 1.5
 	elif view == View.TITLE and _menu_box.visible and _shown > 5.0:
 		_start(false)
-	elif view == View.LOADING and _shot_n > 12:
+	elif view == View.LOADING and _shown > 15.0:
 		get_tree().quit()
 
 
@@ -592,32 +592,25 @@ func _process(dt: float) -> void:
 				else:
 					hide_all()
 				return
-			_card_t += dt
-			var life := 9.0
-			var nxt := (_card + 1) % CARDS.size()
-			if _card_t >= life and not _busy:
-				_card_t = 0.0
-				_card = nxt
-				_fade(func() -> void:
-					_stage.set_card(_card)
-					_set_card(_card), 0.45)
-			var fade_in := clampf(_card_t / 0.8, 0.0, 1.0) * clampf((life - 0.3 - _card_t) / 0.6, 0.0, 1.0)
-			_lbl_card.modulate.a = fade_in
-			_lbl_card_sub.modulate.a = fade_in
-			_lbl_card.position.x = 40.0 * (1.0 - ease(clampf(_card_t / 0.9, 0.0, 1.0), 0.3)) - 0.0
+			_word.t += dt
+			_word.interval = _word_interval
+			_word.size = _load.size
+			_word.queue_redraw()
+			_word_fill.set_shader_parameter("t", _t)
+			var vh := maxf(_load.size.y, 1.0)
+			_word_fill.set_shader_parameter("top", (_word.letter_y - _word.font_px * 0.75) / vh)
+			_word_fill.set_shader_parameter("bottom", (_word.letter_y + _word.font_px * 0.02) / vh)
 			_tip_t += dt
 			if _tip_t > 7.0:
 				_tip_t = 0.0
 				_tip_i = (_tip_i + 1) % TIPS.size()
 				_set_tip()
 			_lbl_tip.modulate.a = clampf(_tip_t / 0.5, 0.0, 1.0) * clampf((7.0 - _tip_t) / 0.4, 0.0, 1.0)
-			var shown := clampf(progress, 0.0, 1.0)
-			_bar.value = lerpf(_bar.value, shown, minf(1.0, dt * 4.0))
+			_bar.value = lerpf(_bar.value, clampf(progress, 0.0, 1.0), minf(1.0, dt * 4.0))
 			_lbl_pct.text = "%d%%" % int(round(_bar.value * 100.0))
 			var dots := ".".repeat(int(_t * 2.0) % 4)
 			_lbl_stage.text = tr(stage) + dots if stage != "" else tr("Loading") + dots
 			_spinner.queue_redraw()
-			_bar.queue_redraw()
 		View.TITLE:
 			_press.modulate.a = 0.45 + 0.55 * absf(sin(_t * 2.2))
 			_menu_spot_t += dt
@@ -714,36 +707,70 @@ class _Shade extends Control:
 
 
 class _Logo extends Control:
-	## the game's wordmark: GRAND / OPEN WORLD with a sunset badge
+	## the game's wordmark on the title screen: REDLINE I in white with a red redline stripe
 	var compact := false
+	var font: Font = load("res://assets/fonts/RussoOne-Regular.ttf")
 
 	func _draw() -> void:
-		var big := 44.0 if compact else 112.0
-		var small := 20.0 if compact else 46.0
-		var x := 0.0
-		# sunset badge
-		var bs := big * 1.05
-		var c := Vector2(bs * 0.5, bs * 0.55)
-		draw_circle(c, bs * 0.5, Color(0.05, 0.03, 0.08))
-		for i in 6:
-			var y := c.y - bs * 0.42 + i * bs * 0.1
-			var hw := sqrt(maxf(0.0, pow(bs * 0.36, 2.0) - pow(y - c.y + bs * 0.05, 2.0)))
-			if hw > 0.0 and y < c.y + bs * 0.05:
-				draw_rect(Rect2(c.x - hw, y, hw * 2.0, bs * 0.065), Color(1.0, 0.55 + 0.07 * i, 0.3 - 0.03 * i).lerp(Color(1.0, 0.3, 0.55), i / 6.0))
-		draw_rect(Rect2(c.x - bs * 0.38, c.y + bs * 0.08, bs * 0.76, bs * 0.03), UiTheme.ACCENT)
-		draw_rect(Rect2(c.x - bs * 0.3, c.y + bs * 0.16, bs * 0.6, bs * 0.025), Color(UiTheme.ACCENT, 0.6))
-		draw_arc(c, bs * 0.5, 0, TAU, 48, Color(1, 1, 1, 0.85), 2.0 if compact else 4.0, true)
-		x = bs + (14.0 if compact else 30.0)
-		var f: Font = UiTheme.font_title
-		var y1 := big * 0.78
-		draw_string(f, Vector2(x, y1), "GRAND", HORIZONTAL_ALIGNMENT_LEFT, -1, int(big), UiTheme.TEXT)
-		var gw := f.get_string_size("GRAND", HORIZONTAL_ALIGNMENT_LEFT, -1, int(big)).x
-		var y2 := y1 + small * 1.1
-		draw_string(f, Vector2(x + 2, y2), "OPEN WORLD", HORIZONTAL_ALIGNMENT_LEFT, -1, int(small), UiTheme.ACCENT2)
-		var ow := f.get_string_size("OPEN WORLD", HORIZONTAL_ALIGNMENT_LEFT, -1, int(small)).x
-		draw_rect(Rect2(x + ow + 14, y2 - small * 0.38, maxf(8.0, gw - ow - 14), 3 if compact else 5), UiTheme.ACCENT2)
+		var big := 40.0 if compact else 96.0
+		var y1 := big * 0.9
+		draw_string(font, Vector2(0, y1), "REDLINE", HORIZONTAL_ALIGNMENT_LEFT, -1, int(big), UiTheme.TEXT)
+		var rw := font.get_string_size("REDLINE ", HORIZONTAL_ALIGNMENT_LEFT, -1, int(big)).x
+		draw_string(font, Vector2(rw, y1), "I", HORIZONTAL_ALIGNMENT_LEFT, -1, int(big), Color(0.95, 0.12, 0.1))
+		var w := rw + font.get_string_size("I", HORIZONTAL_ALIGNMENT_LEFT, -1, int(big)).x
+		var sy := y1 + big * 0.18
+		draw_rect(Rect2(0, sy, w * 0.72, big * 0.06), Color(0.95, 0.12, 0.1))
+		draw_rect(Rect2(w * 0.74, sy, w * 0.14, big * 0.06), Color(1.0, 0.45, 0.1))
+		draw_rect(Rect2(w * 0.9, sy, w * 0.1, big * 0.06), Color(1.0, 0.78, 0.3))
 		if not compact:
-			draw_string(UiTheme.font_semi, Vector2(x + 4, y2 + 44), tr("SOLMARE BAY  ·  CYPRESS KEYS"), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.7))
+			draw_string(UiTheme.font_semi, Vector2(4, sy + 48), tr("SOLMARE BAY  ·  CYPRESS KEYS  ·  VALLE DORADO"), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.7))
+
+
+class _Wordmark extends Control:
+	## REDLINE I on the loading screen: the letters arrive one at a time in a shuffled order,
+	## each dropping into place with a quick fade; the CanvasGroup shader paints them.
+	const WORD := "REDLINE I"
+	var font: Font = load("res://assets/fonts/RussoOne-Regular.ttf")
+	var t := 0.0
+	var interval := 1.3
+	var order: Array[int] = []
+	var font_px := 120.0
+	var letter_y := 0.0
+
+	func restart() -> void:
+		t = 0.0
+		order.clear()
+		for i in WORD.length():
+			if WORD[i] != " ":
+				order.append(i)
+		order.shuffle()
+
+	func _draw() -> void:
+		if order.is_empty():
+			restart()
+		if size.x < 200.0:
+			return
+		font_px = clampf(size.x * 0.11, 48.0, size.y * 0.24)
+		var fs := int(font_px)
+		var gap := font_px * 0.03
+		var widths: Array[float] = []
+		var total := 0.0
+		for i in WORD.length():
+			var cw := font.get_string_size(WORD[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			widths.append(cw)
+			total += cw + (gap if i < WORD.length() - 1 else 0.0)
+		var x := size.x * 0.5 - total * 0.5
+		letter_y = size.y * 0.47 + font_px * 0.36
+		for i in WORD.length():
+			var k := order.find(i)
+			if k >= 0:
+				var lt := t - 0.35 - k * interval
+				var a := clampf(lt / 0.45, 0.0, 1.0)
+				if a > 0.0:
+					var e := ease(a, 0.35)
+					var dy := -font_px * 0.12 * (1.0 - e)
+					draw_string(font, Vector2(x, letter_y + dy), WORD[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a))
+			x += widths[i] + gap
 
 
 class _Emblem extends Control:

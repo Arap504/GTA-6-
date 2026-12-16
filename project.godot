@@ -6,7 +6,7 @@ config_version=5
 
 [application]
 
-config/name="Solmare Bay"
+config/name="Redline I"
 config/description="Grand Open World Mobile - a realistic coastal open-world crime drama for Android tablets."
 config/version="1.0.0"
 run/main_scene="res://scenes/main.tscn"
