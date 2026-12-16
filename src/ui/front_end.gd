@@ -44,8 +44,7 @@ var stage := ""
 var main: Node
 
 var _root: Control
-var _art: ColorRect
-var _art_mat: ShaderMaterial
+var _stage: LoadingStage
 var _intro: Control
 var _load: Control
 var _title: Control
@@ -88,13 +87,9 @@ func _ready() -> void:
 	_root.theme = UiTheme.get_theme()
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_root)
-	_art = ColorRect.new()
-	_art.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_art_mat = ShaderMaterial.new()
-	_art_mat.shader = load("res://src/shaders/loading_art.gdshader")
-	_art.material = _art_mat
-	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_art)
+	_stage = LoadingStage.new()
+	_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(_stage)
 	_build_loading()
 	_build_title()
 	_build_intro()
@@ -136,6 +131,10 @@ func _build_loading() -> void:
 	_load.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_load.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_load)
+	var grad := _Bottom.new()
+	grad.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_load.add_child(grad)
 	var logo := _Logo.new()
 	logo.compact = true
 	logo.position = Vector2(48, 36)
@@ -414,7 +413,13 @@ func _show(v: int) -> void:
 	_intro.visible = v == View.INTRO
 	_load.visible = v == View.LOADING
 	_title.visible = v == View.TITLE
-	_art.visible = v == View.LOADING or v == View.INTRO
+	if _stage != null:
+		_stage.visible = v == View.LOADING
+		_stage.vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if v == View.LOADING else SubViewport.UPDATE_DISABLED
+		if v == View.LOADING and _stage._card != _card:
+			_stage.set_card(_card)
+	# the game world is not drawn behind the intro and the loading screen
+	get_viewport().disable_3d = v == View.LOADING or v == View.INTRO
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP if v != View.NONE else Control.MOUSE_FILTER_IGNORE
 	visible = v != View.NONE
 	_shown = 0.0
@@ -445,7 +450,11 @@ func hide_all() -> void:
 	if _shot_dir != "":
 		get_tree().quit()
 		return
-	_fade(func() -> void: _show(View.NONE), 0.6)
+	_fade(func() -> void:
+		_show(View.NONE)
+		if _stage != null:
+			_stage.queue_free()
+			_stage = null, 0.6)
 
 
 func _fade(mid: Callable, t := 0.35) -> void:
@@ -525,8 +534,6 @@ func _process(dt: float) -> void:
 	if _shot_dir != "":
 		_test_shots()
 	_shown += dt
-	var sz := _root.size
-	_art_mat.set_shader_parameter("aspect", sz.x / maxf(sz.y, 1.0))
 	match view:
 		View.INTRO:
 			_intro_t += dt
@@ -537,16 +544,13 @@ func _process(dt: float) -> void:
 		View.LOADING:
 			_card_t += dt
 			var life := 9.0
-			var mix_ab := smoothstep(life - 1.2, life, _card_t)
 			var nxt := (_card + 1) % CARDS.size()
-			_art_mat.set_shader_parameter("card_a", float(_card))
-			_art_mat.set_shader_parameter("card_b", float(nxt))
-			_art_mat.set_shader_parameter("mix_ab", mix_ab)
-			_art_mat.set_shader_parameter("pan", _card_t / life)
-			if _card_t >= life:
+			if _card_t >= life and not _busy:
 				_card_t = 0.0
 				_card = nxt
-				_set_card(_card)
+				_fade(func() -> void:
+					_stage.set_card(_card)
+					_set_card(_card), 0.45)
 			var fade_in := clampf(_card_t / 0.8, 0.0, 1.0) * clampf((life - 0.3 - _card_t) / 0.6, 0.0, 1.0)
 			_lbl_card.modulate.a = fade_in
 			_lbl_card_sub.modulate.a = fade_in
@@ -630,6 +634,18 @@ class _Bar extends Control:
 		var sx := fmod(Time.get_ticks_msec() * 0.0004, 1.0) * fw
 		draw_rect(Rect2(maxf(0, sx - 40), h * 0.5 - 2, minf(40, sx), 4), Color(1, 1, 1, 0.55))
 		draw_circle(Vector2(fw, h * 0.5), 4.5, Color(1, 1, 1))
+
+
+class _Bottom extends Control:
+	## shade at the bottom and top of the loading screen so the text reads over the 3D scene
+	func _draw() -> void:
+		var h := size.y
+		var w := size.x
+		var c0 := Color(0, 0, 0, 0.0)
+		var c1 := Color(0, 0, 0, 0.82)
+		draw_polygon(PackedVector2Array([Vector2(0, h * 0.55), Vector2(w, h * 0.55), Vector2(w, h), Vector2(0, h)]), PackedColorArray([c0, c0, c1, c1]))
+		var c2 := Color(0, 0, 0, 0.5)
+		draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, h * 0.2), Vector2(0, h * 0.2)]), PackedColorArray([c2, c2, c0, c0]))
 
 
 class _Spinner extends Control:
