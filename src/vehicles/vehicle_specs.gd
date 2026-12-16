@@ -131,7 +131,15 @@ const SPECS := {
 		"engine": "bike"},
 	"marlin": {"name": "Marlin 26", "class": "Boat", "brand": "Marlin", "price": 89000, "body": Body.BOAT,
 		"doors": 0, "seats": 2, "L": 7.8, "W": 2.55, "H": 1.7, "mass": 2300.0, "power": 260.0,
-		"redline": 5800.0, "hip": 0.95, "engine": "boat"},
+		"redline": 5800.0, "hip": 0.95, "engine": "boat", "paint2": Color(0.93, 0.93, 0.92)},
+	"cruiser": {"name": "Solvane 40 Sport", "class": "Boat", "brand": "Solvane", "price": 520000, "body": Body.BOAT,
+		"doors": 0, "seats": 2, "L": 12.6, "W": 3.85, "H": 3.0, "mass": 9500.0, "power": 520.0, "idle": 700.0,
+		"redline": 3800.0, "hip": 0.95, "engine": "boat", "fly": false, "buoy_d": 0.42, "yaw_damp": 6.0,
+		"paint2": Color(0.94, 0.94, 0.93), "paints": [Color(0.95, 0.95, 0.94), Color(0.12, 0.14, 0.17), Color(0.66, 0.68, 0.7), Color(0.05, 0.13, 0.3)]},
+	"yacht": {"name": "Solvane 52 Fly", "class": "Boat", "brand": "Solvane", "price": 1450000, "body": Body.BOAT,
+		"doors": 0, "seats": 4, "L": 15.9, "W": 4.5, "H": 5.0, "mass": 24000.0, "power": 820.0, "idle": 600.0,
+		"redline": 2500.0, "hip": 0.95, "engine": "diesel", "fly": true, "buoy_d": 0.5, "yaw_damp": 10.0,
+		"paint2": Color(0.94, 0.94, 0.93), "paints": [Color(0.95, 0.95, 0.94), Color(0.04, 0.09, 0.2), Color(0.2, 0.22, 0.25), Color(0.62, 0.64, 0.66)]},
 }
 
 const COLORS := [
@@ -169,6 +177,16 @@ static func ids() -> PackedStringArray:
 
 static func top_speed_kmh(id: String) -> float:
 	var s := get_spec(id)
+	if int(s["body"]) == Body.BOAT:
+		# thrust power 0.62 P against the hull drag of Vehicle._boat_forces
+		var pb: float = s["power"] * 1000.0 * 0.62
+		var k: float = s["mass"] / 2300.0
+		var vb := 20.0
+		for i in 40:
+			var f := k * (8.0 * vb * vb * vb + 50.0 * vb * vb) - pb
+			var df := k * (24.0 * vb * vb + 100.0 * vb)
+			vb = maxf(1.0, vb - f / df)
+		return vb * 3.6
 	var p: float = s["power"] * 1000.0 * 0.85
 	# drag power + rolling resistance = engine power (solve by iteration)
 	var v := 30.0

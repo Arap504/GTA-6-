@@ -469,9 +469,7 @@ static func _marina(o: ChunkBuilder.Out, cb: ChunkBuilder) -> void:
 				o.box_col(Vector3(fx, y - 0.25, zm), Vector3(12.0, 0.3, 1.6))
 				PropGen.mat(pm, Color(0.4, 0.33, 0.27), 0.9)
 				pm.cylinder(Vector3(x + sd * 13.8, -3.0, zm), 0.18, 3.0 + y + 0.8, 6)
-				var bi := int(zm) % 3
-				if bi != 0:
-					_yacht(o, Vector3(x + sd * 8.0, 0.0, zm + sd * 4.2), PI * 0.5 * sd, 9.0 + bi * 2.5)
+				# (the boats on the berths are real vehicles: Marina)
 		if o.lod == 0 and int(za) % 32 == 14:
 			PropGen.street_lamp(o, Vector3(x + 1.6, y, zm), Vector2(-1, 0), 3.8, 0.3, y)
 	if o.has_p(Vector2(x, 840.0)):
@@ -480,31 +478,6 @@ static func _marina(o: ChunkBuilder.Out, cb: ChunkBuilder) -> void:
 		gm.cur_uv2 = Vector2(GL.WOOD, 0)
 		gm.box((a + b) * 0.5 - Vector3(0, 0.2, 0), Vector3(4.0, 0.4, a.distance_to(b)), _beam_basis(a, b), 3.0, true)
 		o.box_col((a + b) * 0.5 - Vector3(0, 0.2, 0), Vector3(4.0, 0.4, a.distance_to(b)), _beam_basis(a, b))
-
-
-static func _yacht(o: ChunkBuilder.Out, p: Vector3, yaw: float, length: float) -> void:
-	var pm := o.g("props")
-	var bs := Basis(Vector3.UP, yaw)
-	var f := bs.z
-	var r := bs.x
-	var hw := length * 0.17
-	PropGen.mat(pm, Color(0.95, 0.95, 0.96), 0.25, 0.1)
-	var hb := p + Vector3(0, 0.55, 0)
-	pm.box(hb - f * length * 0.1, Vector3(hw * 2.0, 1.3, length * 0.8), bs)
-	var bow := hb + f * length * 0.5
-	var sa := hb + f * length * 0.3 - r * hw
-	var sb := hb + f * length * 0.3 + r * hw
-	for sd: float in [-1.0, 1.0]:
-		var e := sa if sd < 0.0 else sb
-		var nr := (r * sd + f * 0.6).normalized()
-		pm.quad(e - Vector3(0, 0.65, 0), bow - Vector3(0, 0.65, 0), bow + Vector3(0, 0.65, 0), e + Vector3(0, 0.65, 0), nr, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
-	pm.tri(sa + Vector3(0, 0.65, 0), sb + Vector3(0, 0.65, 0), bow + Vector3(0, 0.65, 0), Vector3.UP, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
-	PropGen.mat(pm, Color(0.92, 0.92, 0.93), 0.3, 0.1)
-	pm.box(hb + Vector3(0, 1.3, 0) - f * length * 0.12, Vector3(hw * 1.5, 0.9, length * 0.38), bs)
-	PropGen.mat(pm, Color(0.1, 0.13, 0.16), 0.05, 0.3)
-	pm.box(hb + Vector3(0, 1.35, 0) - f * length * 0.12, Vector3(hw * 1.52, 0.45, length * 0.34), bs)
-	PropGen.mat(pm, Color(0.12, 0.18, 0.35), 0.4)
-	pm.box(hb + Vector3(0, -0.2, 0) - f * length * 0.1, Vector3(hw * 2.02, 0.25, length * 0.8), bs)
 
 
 # -------------------------------------------------------------------- airport

@@ -17,6 +17,7 @@ uniform bool use_mm = false;
 
 global uniform float night;
 global uniform float wetness;
+global uniform vec3 sky_refl;
 
 
 varying flat int slot;
@@ -39,7 +40,7 @@ void vertex() {
 		v_lights = vec4(mod(bits, 2.0), mod(floor(bits / 2.0), 2.0), mod(floor(bits / 4.0), 4.0), mod(floor(bits / 16.0), 2.0));
 		v_misc = vec4(0.0, 0.0, mod(floor(bits / 32.0), 2.0), 1.0);
 	} else {
-		if (slot >= 25) {
+		if (slot == 25 || slot == 26) {
 			// wiper arm + blade: swing about the pivot on the windshield normal
 			float a = wiper_angle();
 			if (a > 0.0) {
@@ -178,6 +179,26 @@ void fragment() {
 		case 26:
 			alb = vec3(0.02, 0.02, 0.022); rough = 0.5;
 			break;
+		case 27: {
+			// boat hull by height above the design waterline: antifouling, boot stripe, topside paint
+			if (lp.y < 0.05) {
+				alb = vec3(0.045, 0.06, 0.1); rough = 0.7;
+			} else if (lp.y < 0.17) {
+				alb = vec3(0.028, 0.03, 0.034); rough = 0.18; cc = 1.0;
+			} else {
+				alb = paint; rough = 0.16; metal = metallic_paint * 0.5; cc = 1.0;
+			}
+			break; }
+		case 28:
+			// gelcoat (boat decks and superstructure) in the second colour
+			alb = paint2_col; rough = 0.2; cc = 0.7;
+			break;
+		case 29: {
+			// tinted boat glazing: near-black glass that mirrors the sky towards grazing angles
+			float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+			alb = vec3(0.012, 0.018, 0.024); rough = 0.05; spec = 0.9;
+			em = sky_refl * (0.05 + 0.55 * fr) * (1.0 - 0.85 * night);
+			break; }
 	}
 	if (exterior) {
 		float nz = texture(noise_tex, lp.xz * 0.9 + vec2(lp.y * 0.3)).r;

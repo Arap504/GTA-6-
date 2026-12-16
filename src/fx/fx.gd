@@ -158,6 +158,42 @@ static func spray(amount: int, half_w: float) -> GPUParticles3D:
 	return p
 
 
+## White water thrown out to one side (+x) at the bow of a boat under way, and in heavy bursts
+## when the bow slams into a wave. Mirror it for the other side by turning the node 180 degrees
+## about y. Emission follows amount_ratio; the owner tints it with the light.
+static func bow_spray(amount: int, length: float) -> GPUParticles3D:
+	if _spray_draw == null:
+		_spray_draw = _quad(false)
+		(_spray_draw.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = 1.2
+	p.local_coords = false
+	p.emitting = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-14.0, -3.0, -length - 30.0), Vector3(28.0, 11.0, length * 2.0 + 60.0))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(1.0, 0.75, 0.1)
+	pm.spread = 32.0
+	pm.initial_velocity_min = 2.5
+	pm.initial_velocity_max = 5.0
+	pm.inherit_velocity_ratio = 0.7
+	pm.gravity = Vector3(0, -7.5, 0)
+	pm.damping_min = 1.2
+	pm.damping_max = 2.2
+	pm.scale_min = 0.35
+	pm.scale_max = 0.8
+	pm.scale_curve = _grow(0.4, 3.2)
+	pm.angle_min = 0.0
+	pm.angle_max = 360.0
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(0.1, 0.08, length * 0.5)
+	pm.color_ramp = _ramp([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.42), Color(1, 1, 1, 0.16), Color(1, 1, 1, 0.0)], [0.0, 0.06, 0.4, 1.0])
+	p.process_material = pm
+	p.draw_pass_1 = _spray_draw
+	return p
+
+
 ## Flames (vehicle fires).
 static func fire(amount := 14, size := 1.0) -> GPUParticles3D:
 	if _fire_draw == null:

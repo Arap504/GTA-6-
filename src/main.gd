@@ -3,6 +3,9 @@ extends Node3D
 ## Then menu / loading / play. Debug arguments after "--":
 ##   shot=x,y,z,yaw,pitch,hour[,weather]   fixed-camera screenshots (y < -500: ground relative)
 ##   play[=seconds]                       start a game directly, optional scripted walk test
+##   drive [rev] veh=id weather=n         scripted driving test (rev: revs against the brakes);
+##                                        a boat id starts on its berth's pier and boards it first
+##   boardtest | wake [offshore]          boats: walk on and off again | wake and spray film
 ##   out=dir                              screenshot folder
 
 signal world_ready
@@ -56,6 +59,7 @@ var _tt_log := 0.0
 var _drive_test := false
 var interiors: InteriorManager
 var garage: Garage
+var marina: Marina
 var map: MapData
 var gps: Gps
 var services: Services
@@ -339,6 +343,9 @@ func _place_player() -> void:
 	if interiors == null:
 		garage = Garage.new()
 		add_child(garage)
+		marina = Marina.new()
+		add_child(marina)
+		marina.setup(city)
 		interiors = InteriorManager.new()
 		add_child(interiors)
 		interiors.setup(self)
@@ -395,18 +402,14 @@ func _spawn_demo_vehicles() -> void:
 		var sp: Array = spots[i]
 		var id: String = ids[i]
 		vehicles.spawn(id, sp[0], sp[1])
-	var mp := Vector3(880, 0, 905)
-	for k in 24:
-		var a := k * 0.9
-		var q := mp + Vector3(cos(a), 0, sin(a)) * (6.0 + k * 2.0)
-		if city.height_at(q.x, q.z) < -2.5:
-			var b := vehicles.spawn("marlin", Vector3(q.x, 0.2, q.z), a)
-			b.persistent = true
-			if _test_veh == "marlin":
-				player.teleport(b.global_position + Vector3(0, 1.0, 0))
-				streamer.focus = b.global_position
-				player.enter_vehicle(b, 0, true)
-			break
+	if _test_veh != "" and int(VehicleSpecs.get_spec(_test_veh)["body"]) == VehicleSpecs.Body.BOAT:
+		# boat tests: stand on the finger pier next to a moored boat of that model and board it
+		marina.activate_now()
+		var b := marina.nearest(Marina.CENTER, _test_veh)
+		if not b.is_empty():
+			var stand: Vector3 = b["stand"]
+			player.teleport(stand, PI * 0.5 if (b["pos"] as Vector3).x > Marina.WALK_X else -PI * 0.5)
+			streamer.focus = stand
 
 
 ## Parking positions along the kerb of the road nearest to `p`: [[pos, yaw], ...], the first
@@ -924,6 +927,67 @@ func _shot_step() -> void:
 		_shot_wait = 0
 
 
+## Boarding tests: a screenshot every 1.2 s and a log line while walking on or off a boat.
+func _board_shots(t: float) -> void:
+	_test_log_t -= get_process_delta_time()
+	if _test_log_t <= 0.0:
+		_test_log_t = 0.5
+		var mp: Vector3 = player.model.global_position
+		printerr("t %.1f board state %d seq %s body %s model %s" % [t, player.state, String(player._seq.get("kind", "-")) + "/" + str(player._seq.get("phase", "-")), player.global_position, mp])
+	if t >= 1.4 + _auto_shots * 1.2 and _auto_shots < 12:
+		DirAccess.make_dir_recursive_absolute(_out_dir)
+		var path := "%s/board_%02d.png" % [_out_dir, _auto_shots]
+		get_viewport().get_texture().get_image().save_png(path)
+		printerr("saved ", path)
+		_auto_shots += 1
+
+
+## Boat wake test: full ahead, a long turn, then easing off, filmed by a free camera from high
+## up behind (and later above) the boat.
+func _wake_test(v: Vehicle, t: float) -> void:
+	Controls.touch_throttle = 1.0 if t < 17.0 else 0.5
+	Controls.touch_steer = 0.55 if t > 11.0 and t < 16.5 else 0.0
+	if _args_has("offshore") and t > 3.0:
+		# head out to sea (south-east, deep water) and hold the course
+		var fw := -v.global_basis.z
+		var err := wrapf(atan2(-0.45, -1.0) - atan2(-fw.x, -fw.z), -PI, PI)
+		Controls.touch_steer = clampf(-err * 2.0, -1.0, 1.0)
+	if t > 4.0:
+		var cam: CamRig = player.cam
+		cam.mode = CamRig.Mode.FREE
+		var p := v.global_position
+		var f := -v.global_basis.z
+		f.y = 0.0
+		f = f.normalized()
+		var r := Vector3(-f.z, 0.0, f.x)
+		var eye := p - f * 26.0 + r * 14.0 + Vector3.UP * 12.0
+		var at := p - f * 10.0
+		if t > 8.5 and t < 10.5:
+			eye = p + f * 6.0 + r * 11.0 + Vector3.UP * 3.5      # close by the bow: the spray
+			at = p + f * 3.0
+		elif t > 14.0:
+			eye = p - f * 18.0 - r * 6.0 + Vector3.UP * 42.0
+			at = p - f * 16.0
+		cam.camera.global_transform = Transform3D(Basis.looking_at(at - eye, Vector3.UP), eye)
+	_test_log_t -= get_process_delta_time()
+	if _test_log_t <= 0.0:
+		_test_log_t = 0.5
+		var bf := "-"
+		if not v._bow_fx.is_empty():
+			bf = "%s %.2f %s" % [v._bow_fx[0].emitting, v._bow_fx[0].amount_ratio, v._bow_fx[0].global_position]
+		printerr("t %.1f wake pos %s speed %.1f km/h slam %.2f bow %s" % [t, v.global_position, v.speed_kmh(), v._slam, bf])
+	var marks := [5.0, 7.0, 9.2, 10.2, 13.0, 15.0, 17.0, 19.0]
+	if _auto_shots < marks.size() and t >= marks[_auto_shots]:
+		DirAccess.make_dir_recursive_absolute(_out_dir)
+		var path := "%s/wake_%02d.png" % [_out_dir, _auto_shots]
+		get_viewport().get_texture().get_image().save_png(path)
+		printerr("saved ", path)
+		_auto_shots += 1
+	if t > 20.0:
+		printerr("wake test done")
+		get_tree().quit()
+
+
 ## Scripted driving test: enter the nearest car, accelerate, corner, brake, reverse, exit.
 var _ev := {}
 
@@ -949,6 +1013,28 @@ func _auto_drive(dt: float) -> void:
 	Controls.touch_steer = 0.0
 	if player.vehicle == null and _once("enter", 1.0):
 		_tap("enter")
+	if v and v.kind == VehicleSpecs.Body.BOAT:
+		# boats: the walk on board takes a while; the test clock starts at the helm
+		if player.state != Player.St.VEHICLE and not _ev.has("seated"):
+			_board_shots(t)
+			return
+		if not _ev.has("seated"):
+			_ev["seated"] = _auto_t
+			if not _args_has("boardtest"):
+				_auto_shots = 0
+		t = _auto_t - float(_ev["seated"]) + 2.2
+		if _args_has("boardtest"):
+			if _once("leave", float(_ev["seated"]) + 2.5):
+				_tap("enter")
+			if player.state != Player.St.VEHICLE or _auto_t > float(_ev["seated"]) + 2.5:
+				_board_shots(_auto_t)
+			if _auto_t > float(_ev["seated"]) + 11.0:
+				printerr("board test done")
+				get_tree().quit()
+			return
+		if _args_has("wake"):
+			_wake_test(v, t)
+			return
 	var rev_test := _args_has("rev")
 	var rev := rev_test and t > 2.2 and t < 6.0
 	if rev:

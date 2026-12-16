@@ -112,7 +112,7 @@ func _physics_process(dt: float) -> void:
 					state = St.GROUND
 					model.play("idle", 0.4)
 			return
-	if controllable and Controls.consume("enter") and state != St.SWIM:
+	if controllable and Controls.consume("enter"):
 		if try_enter_vehicle():
 			return
 	var inp := Controls.move if controllable else Vector2.ZERO
@@ -372,8 +372,11 @@ func head_position() -> Vector3:
 func try_enter_vehicle() -> bool:
 	if Game.vehicles == null:
 		return false
-	var v := Game.vehicles.find_enterable(global_position, ENTER_REACH)
-	if v == null and Game.traffic != null:
+	var swimming := state == St.SWIM
+	var v := Game.vehicles.find_enterable(global_position, 3.5 if swimming else ENTER_REACH)
+	if swimming and v != null and v.kind != VehicleSpecs.Body.BOAT:
+		v = null
+	if v == null and Game.traffic != null and not swimming:
 		v = Game.traffic.take_near(global_position, ENTER_REACH * 0.6)
 	if v == null:
 		return false
@@ -384,12 +387,20 @@ func try_enter_vehicle() -> bool:
 
 
 func enter_vehicle(v: Vehicle, p_seat := 0, instant := false) -> void:
+	var was_swimming := state == St.SWIM
 	vehicle = v
 	seat = p_seat
 	state = St.SCRIPTED
 	velocity = Vector3.ZERO
 	v.sleeping = false
-	v.freeze = false
+	if v.kind == VehicleSpecs.Body.BOAT and not instant:
+		# moored boats stay on their lines until we are at the helm
+		if not v.moored:
+			v.freeze = false
+		_seq = {"kind": "board", "t": 0.0, "phase": 0, "swim": was_swimming}
+		return
+	if not v.moored:
+		v.freeze = false
 	# enter from the closer side; from the passenger side we shuffle across
 	var side_seat := p_seat
 	if v.seat_count() > 1 and p_seat == 0 and v.kind != VehicleSpecs.Body.BUS:
@@ -420,6 +431,9 @@ func exit_vehicle() -> void:
 		eject_from_vehicle(v.linear_velocity)
 		return
 	state = St.SCRIPTED
+	if v.kind == VehicleSpecs.Body.BOAT:
+		_seq = {"kind": "disembark", "t": 0.0, "phase": 0, "wait": 0.0}
+		return
 	_seq = {"kind": "exit", "t": 0.0, "phase": 0, "wait": 0.0}
 
 
@@ -473,6 +487,12 @@ func _seq_tick(dt: float) -> void:
 	_seq["t"] = float(_seq["t"]) + dt
 	var t: float = _seq["t"]
 	var ph: int = _seq["phase"]
+	if _seq["kind"] == "board":
+		_board_tick(v, dt)
+		return
+	if _seq["kind"] == "disembark":
+		_disembark_tick(v, dt)
+		return
 	if _seq["kind"] == "enter":
 		var side: int = _seq["side"]
 		var door := v.seat_door(side)
@@ -591,6 +611,9 @@ func _seq_tick(dt: float) -> void:
 func _finish_enter(v: Vehicle) -> void:
 	_seq = {}
 	state = St.VEHICLE
+	if v.moored:
+		v.cast_off()
+	v.freeze = false
 	v.driver = self
 	v.is_player = true
 	v.continuous_cd = true
@@ -604,6 +627,164 @@ func _finish_enter(v: Vehicle) -> void:
 		var exl: Array[RID] = [get_rid(), v.get_rid()]
 		cam.exclude = exl
 		_apply_vehicle_cam(v)
+
+
+## Boats: walk to the edge of the pier (or swim up to the hull), hop aboard at the nearest
+## boarding point (swim platform, side deck, cockpit), walk the deck up to the helm, sit down.
+func _board_tick(v: Vehicle, dt: float) -> void:
+	var t: float = _seq["t"]
+	var swim: bool = _seq.get("swim", false)
+	match int(_seq["phase"]):
+		0:
+			var lp := v.global_transform.affine_inverse() * global_position
+			var he := v.model.half_ext
+			var cl := Vector3(clampf(lp.x, -he.x, he.x), lp.y, clampf(lp.z, -he.z, he.z))
+			var gap := Vector2(lp.x - cl.x, lp.z - cl.z).length()
+			if gap < (2.4 if swim else 1.7) or (t > 3.0 and gap < 4.0):
+				_seq["phase"] = 1
+				_seq["t"] = 0.0
+				return
+			if t > 3.0:
+				_seq = {}
+				vehicle = null
+				state = St.SWIM if swim else St.GROUND
+				model.play("tread" if swim else "idle", 0.2)
+				return
+			var to := v.global_transform * cl - global_position
+			to.y = 0.0
+			var dir := to.normalized()
+			if swim:
+				velocity = Vector3(dir.x * 2.2, (SEA - 1.28 - global_position.y) * 3.0, dir.z * 2.2)
+				model.play("swim", 0.2)
+			else:
+				velocity = Vector3(dir.x * 3.4, velocity.y - GRAVITY * dt if not is_on_floor() else -1.0, dir.z * 3.4)
+				model.play("jog", 0.2)
+			move_and_slide()
+			facing = lerp_angle(facing, atan2(-dir.x, -dir.z), minf(1.0, dt * 12.0))
+			model.rotation.y = facing
+		1:
+			set_collision_enabled(false)
+			velocity = Vector3.ZERO
+			_attach_model(v)
+			if cam:
+				cam.board_view()
+			var path := v.board_path(model.position, seat)
+			path.append(v.seat_root(seat, model.scale.y).origin)
+			_seq["path"] = path
+			_seq["from"] = model.position
+			_seq["yaw"] = model.transform.basis.orthonormalized().get_euler().y
+			_seq["i"] = 0
+			_seq["phase"] = 2
+			_seq["t"] = 0.0
+			model.play("jump", 0.1)
+		2:
+			# a second press skips the walk
+			if controllable and Controls.consume("enter"):
+				_seq["i"] = (_seq["path"] as Array).size() - 1
+				_seq["from"] = (_seq["path"] as Array)[-1]
+				_seq["t"] = 10.0
+			if _walk_path(dt, true):
+				model.transform = _seat_xf(v)
+				model.play(v.seat_anim(seat), 0.3)
+				_seq["phase"] = 3
+				_seq["t"] = 0.0
+		3:
+			if t > 0.3:
+				_finish_enter(v)
+
+
+## Moves the model (in the boat's frame) along _seq.path: the first leg is a hop when `hop_first`,
+## the last one a hop when _seq.hop_last; walking legs in between. True once at the end.
+func _walk_path(dt: float, hop_first: bool) -> bool:
+	var path: Array = _seq["path"]
+	var i: int = _seq["i"]
+	var from: Vector3 = _seq["from"]
+	var to: Vector3 = path[i]
+	var hop := (i == 0 and hop_first) or (i == path.size() - 1 and bool(_seq.get("hop_last", false)))
+	var dist := from.distance_to(to)
+	var dur := clampf(dist / 2.6, 0.5, 1.1) if hop else maxf(dist / 3.0, 0.12)
+	var t: float = _seq["t"]
+	var k := minf(t / dur, 1.0)
+	var p := from.lerp(to, smoothstep(0.0, 1.0, k) if hop else k)
+	if hop:
+		p.y += sin(k * PI) * (0.35 + absf(to.y - from.y) * 0.2)
+	var d := to - from
+	d.y = 0.0
+	var yaw: float = _seq["yaw"]
+	if d.length() > 0.08:
+		yaw = lerp_angle(yaw, atan2(-d.x, -d.z), minf(1.0, dt * 10.0))
+		_seq["yaw"] = yaw
+	var hs := model.scale.y
+	model.transform = Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(hs, hs, hs)), p)
+	global_position = model.global_position      # the camera follows the body
+	if not hop:
+		model.play("jog", 0.15, 0.85)
+	if k < 1.0:
+		return false
+	_seq["from"] = to
+	_seq["t"] = 0.0
+	_seq["i"] = i + 1
+	if i + 1 >= path.size():
+		return true
+	if i + 1 == path.size() - 1 and bool(_seq.get("hop_last", false)):
+		model.play("jump", 0.1)
+	return false
+
+
+## Boats: slow down, leave the helm, walk to the side and step off onto a pier or the shore when
+## there is one alongside, otherwise slip into the water.
+func _disembark_tick(v: Vehicle, dt: float) -> void:
+	var t: float = _seq["t"]
+	match int(_seq["phase"]):
+		0:
+			v.throttle = 0.0
+			v.brake_in = 1.0 if v.fwd_speed > 0.8 else 0.0
+			v.steer_in = 0.0
+			_seq["wait"] = float(_seq["wait"]) + dt
+			if absf(v.fwd_speed) < 1.5 or float(_seq["wait"]) > 2.5:
+				v.brake_in = 0.0
+				var shore := v.shore_step()
+				if shore == Vector3.INF:
+					# open water: off the side into the sea
+					_seq["kind"] = "exit"
+					_seq["phase"] = 1
+					_seq["t"] = 0.0
+					return
+				var land := v.visual.global_transform.affine_inverse() * shore
+				var path: Array[Vector3] = []
+				var route: Array = v.board_path(land, seat)
+				route.reverse()
+				for p: Vector3 in route:
+					path.append(p)
+				path.append(land)
+				_seq["path"] = path
+				_seq["from"] = model.position
+				_seq["yaw"] = 0.0
+				_seq["i"] = 0
+				_seq["hop_last"] = true
+				_seq["shore"] = shore
+				_seq["phase"] = 1
+				_seq["t"] = 0.0
+				model.play("idle", 0.3)
+				if cam:
+					# follow the walk off the boat from above
+					cam.target = self
+					var exl: Array[RID] = [get_rid(), v.get_rid()]
+					cam.exclude = exl
+					cam.board_view()
+		1:
+			if _walk_path(dt, false):
+				var gpos := model.global_position
+				var yaw: float = _seq["yaw"]
+				_release_vehicle(v)
+				facing = yaw + v.global_rotation.y
+				model.rotation.y = facing
+				global_position = gpos + Vector3(0, 0.05, 0)
+				reset_physics_interpolation()
+				_seq = {}
+				state = St.GROUND
+				if cam:
+					cam.pitch = -0.18
 
 
 func _release_vehicle(v: Vehicle) -> void:

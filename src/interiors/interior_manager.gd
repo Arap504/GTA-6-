@@ -990,14 +990,10 @@ func _buy_vehicle(model: String) -> void:
 	var pos: Vector3
 	var yaw := 0.0
 	if s["body"] == VehicleSpecs.Body.BOAT:
-		pos = Vector3(880, 0.3, 920)
-		for k in 30:
-			var a := k * 0.7
-			var q := Vector3(880, 0, 905) + Vector3(cos(a), 0, sin(a)) * (8.0 + k * 2.0)
-			if Game.city.height_at(q.x, q.z) < -2.5:
-				pos = Vector3(q.x, 0.3, q.z)
-				yaw = a
-				break
+		# delivered to the visitor berth at the marina's pier head
+		var xf: Transform3D = main.marina.free_spot(model) if main.marina else Transform3D(Basis(), Marina.VISITOR)
+		pos = xf.origin + Vector3(0, 0.2, 0)
+		yaw = PI
 	else:
 		var spots: Array = main.curb_spots(cur_bd.door, 1, 7.2)
 		if spots.is_empty():

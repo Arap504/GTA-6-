@@ -43,9 +43,7 @@ static func build(s: Dictionary) -> VehicleMesh.Model:
 				var cen := Vector3(0, 0.2, (p0.z + p2.z) * 0.5)
 				if nr.dot((p0 + p2) * 0.5 - cen) < 0.0:
 					nr = -nr
-				var slot := SL.PAINT2 if j < 2 else (SL.TRIM if j == 2 else SL.PAINT)
-				if j == a.size() - 2:
-					slot = SL.CHROME
+				var slot := SL.CHROME if j == a.size() - 2 else SL.HULL
 				vm.quad(p0, p1, p2, p3, nr, slot, 0.95)
 	# transom
 	var last: PackedVector3Array = rings[N]
@@ -56,7 +54,7 @@ static func build(s: Dictionary) -> VehicleMesh.Model:
 		var q := last[k]
 		if q.x > 0.001:
 			tr.append(Vector3(-q.x, q.y, q.z))
-	vm.polygon(tr, Vector3.BACK, SL.PAINT, 0.9)
+	vm.polygon(tr, Vector3.BACK, SL.HULL, 0.9)
 	# deck: foredeck surface and cockpit
 	var z_ws := zb + L * 0.36
 	var sole := 0.18
@@ -71,13 +69,13 @@ static func build(s: Dictionary) -> VehicleMesh.Model:
 			var crown_b := gb.y + 0.06
 			for sd: int in [1, -1]:
 				vm.quad(Vector3(ga.x * sd, ga.y, ga.z), Vector3(gb.x * sd, gb.y, gb.z), Vector3(0, crown_b, gb.z), Vector3(0, crown_a, ga.z),
-					Vector3(0, 1, 0), SL.PAINT, 1.0)
+					Vector3(0, 1, 0), SL.GELCOAT, 1.0)
 		else:
 			for sd: int in [1, -1]:
 				# cockpit inner wall and coaming
 				var ia := Vector3((ga.x - 0.16) * sd, ga.y, ga.z)
 				var ib := Vector3((gb.x - 0.16) * sd, gb.y, gb.z)
-				vm.quad(Vector3(ga.x * sd, ga.y, ga.z), Vector3(gb.x * sd, gb.y, gb.z), ib, ia, Vector3.UP, SL.PAINT, 1.0)
+				vm.quad(Vector3(ga.x * sd, ga.y, ga.z), Vector3(gb.x * sd, gb.y, gb.z), ib, ia, Vector3.UP, SL.GELCOAT, 1.0)
 				vm.quad(ia, ib, Vector3(ib.x, sole, ib.z), Vector3(ia.x, sole, ia.z), Vector3(-sd, 0, 0), SL.INTERIOR, 0.7)
 			vm.quad(Vector3(-(ga.x - 0.16), sole, ga.z), Vector3(ga.x - 0.16, sole, ga.z), Vector3(gb.x - 0.16, sole, gb.z),
 				Vector3(-(gb.x - 0.16), sole, gb.z), Vector3.UP, SL.WOOD, 0.8)
@@ -85,7 +83,7 @@ static func build(s: Dictionary) -> VehicleMesh.Model:
 	var cw := B * 0.5 - 0.2
 	vm.quad(Vector3(-cw, sole, z_ws), Vector3(cw, sole, z_ws), Vector3(cw, 0.78, z_ws), Vector3(-cw, 0.78, z_ws), Vector3.BACK, SL.INTERIOR, 0.7)
 	# console, windscreen, seats, rear bench
-	vm.sbox(Vector3(0.48, 0.55, z_ws + 0.45), Vector3(0.34, 0.37, 0.3), SL.PAINT, Basis(), 0.25, 10, 6)
+	vm.sbox(Vector3(0.48, 0.55, z_ws + 0.45), Vector3(0.34, 0.37, 0.3), SL.GELCOAT, Basis(), 0.25, 10, 6)
 	vm.quad(Vector3(0.24, 0.9, z_ws + 0.25), Vector3(0.72, 0.9, z_ws + 0.25), Vector3(0.72, 0.94, z_ws + 0.45), Vector3(0.24, 0.94, z_ws + 0.45),
 		Vector3(0, 1, 0.3).normalized(), SL.GAUGES, 1.0, Vector2(0.75, 0.25), Vector2(1.0, 0.25), Vector2(1.0, 0.0), Vector2(0.75, 0.0))
 	var arc := 14
@@ -100,7 +98,7 @@ static func build(s: Dictionary) -> VehicleMesh.Model:
 	for sd: int in [-1, 1]:
 		vm.sbox(Vector3(sd * 0.48, 0.55, z_ws + 1.25), Vector3(0.26, 0.08, 0.25), SL.SEAT, Basis(), 0.3, 10, 6, 0.9, seat)
 		vm.sbox(Vector3(sd * 0.48, 0.85, z_ws + 1.48), Vector3(0.26, 0.28, 0.07), SL.SEAT, Basis(Vector3.RIGHT, 0.2), 0.3, 10, 6, 0.9, seat)
-		vm.box(Vector3(sd * 0.48, 0.36, z_ws + 1.25), Vector3(0.3, 0.36, 0.3), SL.PAINT, Basis(), 0.8)
+		vm.box(Vector3(sd * 0.48, 0.36, z_ws + 1.25), Vector3(0.3, 0.36, 0.3), SL.GELCOAT, Basis(), 0.8)
 	vm.sbox(Vector3(0, 0.45, zb + L - 0.6), Vector3(B * 0.5 - 0.3, 0.1, 0.3), SL.SEAT, Basis(), 0.3, 12, 6, 0.9, seat)
 	vm.sbox(Vector3(0, 0.72, zb + L - 0.32), Vector3(B * 0.5 - 0.3, 0.25, 0.08), SL.SEAT, Basis(Vector3.RIGHT, 0.15), 0.3, 12, 6, 0.9, seat)
 	# steering wheel on the console
@@ -156,7 +154,9 @@ static func build(s: Dictionary) -> VehicleMesh.Model:
 	for zz: float in [-0.42, -0.2, 0.05, 0.28, 0.46]:
 		for xx: float in [-0.32, 0.32]:
 			buoy.append(Vector3(xx * B, -0.25, zz * L))
-	m.extra = {"buoy": buoy, "prop": Vector3(0, -0.3, zt + 0.5), "rudder": Vector3(0, -0.2, zt + 0.3)}
+	m.extra = {"buoy": buoy, "prop": Vector3(0, -0.3, zt + 0.5), "rudder": Vector3(0, -0.2, zt + 0.3),
+		"board": [[Vector3(0.0, sole + 0.02, zt - 1.2)], [Vector3(0.75, sole + 0.02, z_ws + 2.3)], [Vector3(-0.75, sole + 0.02, z_ws + 2.3)]],
+		"route": [Vector3(0.0, sole + 0.02, z_ws + 2.0), Vector3(0.0, sole + 0.02, z_ws + 0.85), Vector3(0.48, sole + 0.02, z_ws + 0.85)]}
 	m.head_pos.append(Vector3(0, 0.95, zb + 0.4))
 	m.seat_col = Color(0.85, 0.83, 0.78)
 	m.interior_col = Color(0.75, 0.74, 0.7)

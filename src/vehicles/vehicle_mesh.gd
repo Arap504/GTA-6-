@@ -67,7 +67,7 @@ static func get_model(id: String) -> Model:
 		VehicleSpecs.Body.BIKE:
 			m = BikeBuilder.build(s)
 		VehicleSpecs.Body.BOAT:
-			m = BoatBuilder.build(s)
+			m = YachtBuilder.build(s) if s.has("fly") else BoatBuilder.build(s)
 		_:
 			m = _Car.new(s).build()
 	_make_materials(m)

@@ -84,6 +84,10 @@ func _physics_process(_dt: float) -> void:
 	for k in n:
 		_scan_i = (_scan_i + 1) % list.size()
 		var v := list[_scan_i]
+		if v.moored:
+			if not v.persistent and v.global_position.distance_to(focus) > RECYCLE_DIST:
+				v.queue_free()
+			continue
 		if v.driver != null:
 			if v.freeze:
 				v.freeze = false

@@ -144,6 +144,15 @@ var _ray: PhysicsRayQueryParameters3D
 var _axles: Array = []
 var _buoy := PackedVector3Array()
 var _prop := Vector3.ZERO
+var _buoy_d := 0.3           # boats: buoy depth at rest (softer, deeper-riding hulls for bigger boats)
+var _yaw_damp := 3.0
+var _turn := 1.0
+var moored := false           # boats: held at a berth by its lines (kinematic, rides the swell)
+var berth := Transform3D()    # moored: heading and spot on the water (origin at sea level)
+var _rest := Vector2.ZERO     # boats: hydrostatic rest pose (origin height above the water, trim)
+var _bob := Vector3.ZERO      # moored: filtered heave, pitch, roll
+var _moor_ph := 0.0
+var _idle_t := 0.0
 var _lights_v := Vector4(-1, -1, -1, -1)
 var _misc_v := Vector4(-1, -1, -1, -1)
 # wipers (vehicle_dent.gdshaderinc `wiper`): run age, period, sweep share, unwiped time before the run;
@@ -152,6 +161,9 @@ var _wipe := Vector4(1000.0, 0.0, 1.0, 0.0)
 var _smoke: GPUParticles3D
 var _fire: GPUParticles3D
 var _spray: GPUParticles3D
+var _wake: BoatWake             # boats the player drives: foam trail on the water
+var _bow_fx: Array[GPUParticles3D] = []
+var _slam := 0.0                # boats: bow slamming into a wave (spray burst), decays
 var _head: SpotLight3D
 var _wet_mi: MeshInstance3D
 var _flip_t := 0.0
@@ -176,6 +188,8 @@ func setup(p_id: String, p_paint := Color(-1, 0, 0), p_paint2 := Color(-1, 0, 0)
 		paint = p_paint
 	elif spec.has("paint"):
 		paint = spec["paint"]
+	elif spec.has("paints"):
+		paint = (spec["paints"] as Array).pick_random()
 	else:
 		paint = VehicleSpecs.COLORS[randi() % VehicleSpecs.COLORS.size()]
 	paint2 = p_paint2 if p_paint2.r >= 0.0 else spec.get("paint2", Color(0.92, 0.92, 0.93))
@@ -234,6 +248,13 @@ func _physics_setup() -> void:
 		_buoy = model.extra.get("buoy", PackedVector3Array())
 		_prop = model.extra.get("prop", Vector3(0, 0.25, 3.6))
 		_power = float(spec["power"]) * 1000.0
+		_buoy_d = float(model.extra.get("buoy_d", 0.3))
+		_yaw_damp = float(spec.get("yaw_damp", 3.0))
+		_turn = float(spec.get("turn", 1.0))
+		if not model.extra.has("rest"):
+			model.extra["rest"] = _hydro_rest(_buoy, model.com, _buoy_d)
+		_rest = model.extra["rest"]
+		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		return
 	var omega := TAU * float(spec["freq"])
 	var zeta: float = spec["damp"]
@@ -407,6 +428,63 @@ func seat_exit(i: int) -> Vector3:
 	return (model.seats[clampi(i, 0, model.seats.size() - 1)] as Dictionary)["exit"]
 
 
+## Boats: the walk on board from where a character lands (the boarding point nearest `lp`, boat
+## local) to seat `p_seat`: landing point, its waypoints, then the shared route up to the helm
+## (seats 0 and 1). The seat itself is not included.
+func board_path(lp: Vector3, p_seat: int) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var best: Array = []
+	var bd := INF
+	for b: Array in model.extra.get("board", []):
+		var d := (b[0] as Vector3).distance_to(lp)
+		if d < bd:
+			bd = d
+			best = b
+	for p: Vector3 in best:
+		out.append(p)
+	if p_seat <= 1:
+		for p: Vector3 in model.extra.get("route", []):
+			out.append(p)
+	return out
+
+
+## Boats: a pier, jetty or beach right next to the hull to step off onto (world position), or
+## Vector3.INF when there is only water around.
+func shore_step() -> Vector3:
+	var he := model.half_ext
+	var cands: Array[Vector3] = []
+	for zz: float in [-0.3, -0.1, 0.1, 0.3, 0.45]:
+		for sd: float in [-1.0, 1.0]:
+			cands.append(Vector3(sd * (he.x + 0.8), 0.0, zz * he.z * 2.0))
+	cands.append(Vector3(0, 0.0, he.z + 0.8))
+	cands.append(Vector3(-1.2, 0.0, he.z + 0.8))
+	cands.append(Vector3(1.2, 0.0, he.z + 0.8))
+	cands.append(Vector3(0, 0.0, -he.z - 0.6))
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.new()
+	q.collision_mask = L_WORLD
+	var best := Vector3.INF
+	var bd := INF
+	var xf := global_transform
+	var flat := Transform3D(Basis(Vector3.UP, global_rotation.y), xf.origin)
+	for c in cands:
+		var w := flat * c
+		w.y = SEA
+		q.from = w + Vector3(0, 3.5, 0)
+		q.to = w - Vector3(0, 0.8, 0)
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			continue
+		var hp: Vector3 = hit["position"]
+		if hp.y < SEA + 0.25 or (hit["normal"] as Vector3).y < 0.7:
+			continue
+		var d := c.length()
+		if d < bd:
+			bd = d
+			best = hp
+	return best
+
+
 func set_door(k: int, open: bool) -> void:
 	if k >= 0 and k < door_goal.size():
 		door_goal[k] = 1.0 if open else 0.0
@@ -417,7 +495,7 @@ func door_amount(k: int) -> float:
 
 
 func start_engine() -> void:
-	if wrecked or submerged > 0.6:
+	if wrecked or (submerged > 0.6 and kind != BOAT):
 		return
 	if not engine_on:
 		engine_on = true
@@ -497,6 +575,8 @@ func length() -> float:
 
 # ================================================================== physics
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
+	if moored:
+		return
 	var dt := st.step
 	var xf := st.transform
 	var lv := st.linear_velocity
@@ -776,17 +856,21 @@ func _boat_forces(st: PhysicsDirectBodyState3D, dt: float, xf: Transform3D, lv: 
 	var up := b.y
 	var fwd := -b.z
 	var n := _buoy.size()
-	var kb := mass * G / (maxf(1.0, n) * 0.3)
+	var kb := mass * G / (maxf(1.0, n) * _buoy_d)
 	var cb := mass / maxf(1.0, n) * 3.2
+	var cap := _buoy_d * 3.0
+	var dk := 1.0
+	if Game.city:
+		dk = Sea.depth_k(SEA - Game.city.height_at(origin.x, origin.z))
 	var sub := 0
 	for p in _buoy:
 		var gp := xf * p
-		var depth := water_y(gp.x, gp.z) - gp.y
+		var depth := SEA + Sea.wave(gp.x, gp.z) * dk - gp.y
 		if depth <= 0.0:
 			continue
 		sub += 1
 		var vp := lv + av.cross(gp - com_g)
-		var f := kb * minf(depth, 0.9) - cb * vp.y
+		var f := kb * minf(depth, cap) - cb * vp.y
 		st.apply_force(Vector3.UP * maxf(f, 0.0), gp - origin)
 	var frac := float(sub) / maxf(1.0, n)
 	submerged = frac
@@ -806,11 +890,13 @@ func _boat_forces(st: PhysicsDirectBodyState3D, dt: float, xf: Transform3D, lv: 
 	var drag := Vector3(-vl.x * (absf(vl.x) * 250.0 + 600.0), 0.0, -vl.z * (absf(vl.z) * 8.0 + 50.0)) * (mass / 2300.0)
 	st.apply_central_force(b * drag * frac)
 	st.apply_torque(-av * mass * 3.0 * frac)
+	if _yaw_damp > 3.0:
+		st.apply_torque(-up * av.dot(up) * mass * (_yaw_damp - 3.0) * frac)
 	var pg := xf * _prop
 	if water_y(pg.x, pg.z) > pg.y - 0.2:
 		st.apply_force(fwd * drive_force, pg - origin)
 		var vz := -vl.z
-		var yaw := -steer * (clampf(absf(vz), 0.0, 14.0) * 0.6 + absf(thr) * 3.0) * mass * 0.45 * (1.0 if vz > -0.5 else -1.0)
+		var yaw := -steer * (clampf(absf(vz), 0.0, 14.0) * 0.6 + absf(thr) * 3.0) * mass * 0.45 * _turn * (1.0 if vz > -0.5 else -1.0)
 		st.apply_torque(up * yaw * frac)
 		st.apply_torque(fwd * steer * minf(absf(vz), 20.0) * mass * 0.05 * frac)
 		if vz > 6.0:
@@ -823,6 +909,85 @@ static func water_y(x: float, z: float) -> float:
 	if Game.city:
 		k = Sea.depth_k(SEA - Game.city.height_at(x, z))
 	return SEA + Sea.wave(x, z) * k
+
+
+## Where a hull floats at rest on flat water with the buoyancy of _boat_forces: x = height of the
+## origin above the water, y = trim (bow up). Solves the force and pitch-moment balance of the
+## buoy springs (linear while every buoy is under water).
+static func _hydro_rest(buoy: PackedVector3Array, com: Vector3, d0: float) -> Vector2:
+	var n := float(buoy.size())
+	if n < 2.0:
+		return Vector2.ZERO
+	var a := 0.0
+	var s1 := 0.0
+	var pp := 0.0
+	var qq := 0.0
+	var rr := 0.0
+	for b in buoy:
+		a -= b.y
+		s1 += b.z
+		pp += b.z - com.z
+		qq += -b.y * (b.z - com.z)
+		rr += b.z * (b.z - com.z)
+	var det := -n * rr + s1 * pp
+	if absf(det) < 1e-6:
+		return Vector2.ZERO
+	var c := n * d0 - a
+	return Vector2((c * rr + s1 * qq) / det, (n * qq + pp * c) / det)
+
+
+## Ties a boat up at `xf` (position on the water, heading): from now on it rides the swell
+## kinematically there, costing almost nothing, until someone takes the helm (cast_off()).
+func moor(xf: Transform3D) -> void:
+	if kind != BOAT:
+		return
+	var f := -xf.basis.z
+	var yaw := atan2(-f.x, -f.z)
+	berth = Transform3D(Basis(Vector3.UP, yaw), Vector3(xf.origin.x, SEA, xf.origin.z))
+	moored = true
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	freeze = true
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_moor_ph = randf() * TAU
+	_bob = Vector3.ZERO
+	_moor_tick(10.0)
+	reset_physics_interpolation()
+
+
+func cast_off() -> void:
+	if not moored:
+		return
+	moored = false
+	freeze = false
+	sleeping = false
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_idle_t = 0.0
+
+
+## Moored: heave, pitch and roll follow the water under the hull (averaged over its length and
+## beam, and lagged like a heavy hull would), with a slow yaw on the lines.
+func _moor_tick(dt: float) -> void:
+	var o := berth.origin
+	var f := -berth.basis.z
+	var r := berth.basis.x
+	var lz := model.length * 0.36
+	var lx := model.half_ext.x * 0.75
+	var k := 1.0
+	if Game.city:
+		k = Sea.depth_k(SEA - Game.city.height_at(o.x, o.z))
+	var want := Vector3.ZERO
+	if k > 0.0:
+		var hb := Sea.wave(o.x + f.x * lz, o.z + f.z * lz) * k
+		var hs := Sea.wave(o.x - f.x * lz, o.z - f.z * lz) * k
+		var hp := Sea.wave(o.x - r.x * lx, o.z - r.z * lx) * k
+		var hr := Sea.wave(o.x + r.x * lx, o.z + r.z * lx) * k
+		want = Vector3((hb + hs + hp + hr) * 0.25, atan2(hb - hs, 2.0 * lz), atan2(hr - hp, 2.0 * lx))
+	_bob = _bob.lerp(want, minf(1.0, dt * 2.5))
+	var sway := sin(Sea.time * 0.31 + _moor_ph) * 0.012 * (0.3 + Sea.state)
+	var bs := berth.basis * Basis(Vector3.UP, sway) * Basis(Vector3.RIGHT, _rest.y + _bob.y) * Basis(Vector3.BACK, _bob.z)
+	global_transform = Transform3D(bs, o + Vector3(0, _rest.x + _bob.x, 0))
 
 
 # ================================================================== damage
@@ -1023,6 +1188,15 @@ func _physics_process(dt: float) -> void:
 		sleeping = false
 	_update_doors(dt)   # also while parked and asleep, so a closing door never freezes half open
 	_update_engine_audio(dt)
+	if moored:
+		if driver == null:
+			# far from the player only every 8th tick: the swell is too small to see from there
+			var near := true
+			if Game.player:
+				near = (Game.player as Node3D).global_position.distance_squared_to(berth.origin) < 48400.0
+			if near or (Engine.get_physics_frames() + int(_moor_ph * 10.0)) % 8 == 0:
+				_moor_tick(dt if near else dt * 8.0)
+		return
 	if sleeping or freeze:
 		return
 	_update_wheels(dt)
@@ -1040,6 +1214,8 @@ func _physics_process(dt: float) -> void:
 	_push_state(false)
 	_update_wipers(dt)
 	_update_spray()
+	if kind == BOAT:
+		_update_boat_fx(dt)
 	_update_exhaust()
 	_update_headlight()
 	_rest_logic(dt)
@@ -1203,6 +1379,51 @@ func _update_spray() -> void:
 	_spray.emitting = true
 
 
+## Boats the player drives: a foam wake on the water and white water at the bow, thrown out in
+## bursts when the bow slams into a wave.
+func _update_boat_fx(dt: float) -> void:
+	var live := is_player and driver != null and not wrecked
+	if live and not is_instance_valid(_wake):
+		_wake = BoatWake.new()
+		_wake.setup(self)
+		get_parent().add_child(_wake)
+	var want := 0.0
+	if live:
+		var spd := fwd_speed
+		var xf := global_transform
+		var bow := xf * Vector3(0.0, -_rest.x - 0.25, -model.length * 0.4)
+		var immersion := water_y(bow.x, bow.z) - bow.y
+		var vy := (linear_velocity + angular_velocity.cross(bow - xf * model.com)).y
+		if spd > 2.5 and immersion > 0.0 and vy < -1.2:
+			_slam = maxf(_slam, clampf((-vy - 1.2) / 2.5, 0.35, 1.0) * clampf(spd / 8.0, 0.4, 1.0))
+		if spd > 3.0 and immersion > 1.1:
+			_slam = maxf(_slam, 0.6)
+		want = clampf((spd - 3.0) / 8.0, 0.0, 1.0) * 0.6
+	_slam = maxf(_slam - dt * 2.2, 0.0)
+	want = clampf(want + _slam, 0.0, 1.0)
+	if want < 0.02:
+		for e in _bow_fx:
+			if e.emitting:
+				e.emitting = false
+		return
+	if _bow_fx.is_empty():
+		for s in 2:
+			var e := Fx.bow_spray(32 if Settings.preset == 0 else 56, model.length * 0.22)
+			e.position = Vector3((1.0 if s == 0 else -1.0) * model.half_ext.x * 0.8, -_rest.x + 0.12, -model.length * 0.24)
+			if s == 1:
+				e.rotation.y = PI      # the emitter throws towards +x: turned round for port
+			visual.add_child(e)
+			_bow_fx.append(e)
+	var lit: Color = Game.wenv.rain_lit if Game.wenv else Color(0.8, 0.8, 0.8)
+	for e in _bow_fx:
+		e.amount_ratio = want
+		var pm := e.process_material as ParticleProcessMaterial
+		pm.initial_velocity_min = 2.5 + _slam * 4.0
+		pm.initial_velocity_max = 5.0 + _slam * 7.0
+		pm.color = Color(lit.r * 1.2, lit.g * 1.2, lit.b * 1.2)
+		e.emitting = true
+
+
 ## Whether the headlights are on (dipped or high beam).
 func headlights_on() -> bool:
 	return _lights_v.x > 0.5 and not wrecked
@@ -1236,6 +1457,16 @@ func _update_headlight() -> void:
 
 
 func _rest_logic(dt: float) -> void:
+	if kind == BOAT and driver == null and not wrecked and burn_t < 0.0:
+		# left drifting: once it has come to rest it drops anchor where it is
+		if linear_velocity.length_squared() < 0.16 and angular_velocity.length_squared() < 0.02 and submerged > 0.3:
+			_idle_t += dt
+			if _idle_t > 4.0:
+				_idle_t = 0.0
+				moor(global_transform)
+		else:
+			_idle_t = 0.0
+		return
 	if driver != null or burn_t >= 0.0 or kind == BOAT:
 		_rest_t = 0.0
 		if is_player:

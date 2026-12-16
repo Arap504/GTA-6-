@@ -28,6 +28,7 @@ var _hidden: Node3D = null       # character model hidden while the camera is in
 var orbit_shift := 0.0      # radians: turns the view right so the subject sits left of a side menu
 var indoor := false          # inside an interior: no water / terrain floor clamp
 var _cur_dist := 3.4
+var _cur_h := 1.55
 var _idle_look := 0.0
 var _pos := Vector3.ZERO
 var _vel_dir := Vector3.FORWARD
@@ -65,6 +66,17 @@ func set_mode(m: int) -> void:
 			dist = 0.0
 	if m == Mode.VEHICLE or m == Mode.VEHICLE_FAR:
 		pitch = -0.12
+
+
+## Walking on or off a boat: a high camera looking down on the deck, above the cabin roof and the
+## flybridge (the camera does not collide with vehicles, so it must stay clear of them).
+func board_view() -> void:
+	mode = Mode.FOOT
+	_hide_target(false)
+	dist = 6.0
+	height = 3.0
+	shoulder = 0.0
+	pitch = minf(pitch, -0.42)
 
 
 func cinematic(from: Transform3D, to: Transform3D, seconds: float) -> void:
@@ -137,7 +149,8 @@ func _process(dt: float) -> void:
 		var want2 := atan2(-_vel_dir.x, -_vel_dir.z)
 		yaw = lerp_angle(yaw, want2, minf(1.0, dt * 0.6 * clampf(_speed / 4.0, 0.0, 1.0)))
 	var d := dist + (minf(_speed, 40.0) * 0.05 if mode != Mode.FOOT else 0.0)
-	var head := focus + Vector3(0, height, 0)
+	_cur_h = lerpf(_cur_h, height, minf(1.0, dt * 3.0))
+	var head := focus + Vector3(0, _cur_h, 0)
 	var rot := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 	var right := rot.x
 	var space := get_world_3d().direct_space_state
