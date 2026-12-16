@@ -102,6 +102,12 @@ void sky() {
 		float shafts = texture(noise_tex, vec2(az * 0.9 + TIME * 0.002, 0.37)).g;
 		deck *= 1.0 - 0.3 * smoothstep(0.45, 0.8, shafts) * (1.0 - smoothstep(0.0, 0.25, h));
 		float k = overcast * smoothstep(-0.2, 0.05, d.y);
+		if (AT_CUBEMAP_PASS) {
+			// reflections: rays bouncing down off the waves see the grey deck (dimmed, as they
+			// would mostly meet the sea again), not the clear-sky colour under the horizon
+			k = overcast;
+			deck *= 1.0 - 0.45 * smoothstep(0.0, -0.3, d.y);
+		}
 		col = mix(col, deck, k);
 	}
 	// lightning: the whole deck brightens, most of all around the bolt

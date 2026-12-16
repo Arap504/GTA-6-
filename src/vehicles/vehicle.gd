@@ -733,17 +733,12 @@ func _boat_forces(st: PhysicsDirectBodyState3D, dt: float, xf: Transform3D, lv: 
 			st.apply_force(up * mass * 0.7 * minf((vz - 6.0) / 12.0, 1.0), xf * Vector3(0, 0, -model.length * 0.3) - origin)
 
 
-## Ocean surface height (matches the vertex waves of water.gdshader).
+## Ocean surface height: the Sea swell, damped in shallow water (matches water.gdshader).
 static func water_y(x: float, z: float) -> float:
-	var a := 0.3
-	if Game.wenv:
-		a *= 1.0 + clampf((float(Game.wenv.wind_strength) - 0.6) * 2.5, 0.0, 1.0) * 2.0
+	var k := 1.0
 	if Game.city:
-		a *= smoothstep(0.2, 5.0, SEA - Game.city.height_at(x, z))
-	var t := fmod(Time.get_ticks_msec() * 0.001, 3600.0)
-	var w := sin(x * 0.061 + z * 0.093 + t * 1.05) * 0.5 + sin(-x * 0.117 + z * 0.047 + t * 1.62) * 0.3 \
-		+ sin(x * 0.19 - z * 0.153 + t * 2.21) * 0.2
-	return SEA + w * a
+		k = Sea.depth_k(SEA - Game.city.height_at(x, z))
+	return SEA + Sea.wave(x, z) * k
 
 
 # ================================================================== damage

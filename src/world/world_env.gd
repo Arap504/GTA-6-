@@ -135,12 +135,13 @@ func _make_water(city: CityData) -> void:
 	water_mat.set_shader_parameter("noise_tex", Mats.tex_noise)
 	water_mat.set_shader_parameter("depth_tex", depth_tex)
 	var mb := MeshBuilder.new()
-	var seg := 64
+	# rings close together near the camera, where boats ride the swell
+	var seg := 96
 	var radii: Array[float] = [0.0]
 	var r := 3.0
 	while r < 14000.0:
 		radii.append(r)
-		r = r * 1.16 + 1.5
+		r = r * 1.1 + 1.0
 	radii.append(14000.0)
 	mb.vert(Vector3.ZERO, Vector3.UP, Vector2.ZERO)
 	for k in range(1, radii.size()):
@@ -182,7 +183,6 @@ func apply_quality(q: int) -> void:
 	sun.shadow_blur = 1.5 if q == 0 else 1.0
 	env.glow_enabled = q >= 1
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_32 if q == 0 else Sky.RADIANCE_SIZE_64
-	water_mat.set_shader_parameter("waves", q >= 1)
 	rain_fx.set_quality(q)
 	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 2048, 4096][q], true)
 
@@ -218,6 +218,7 @@ func set_weather(w: int, instant := false) -> void:
 		wind_strength = t[4]
 		deck = t[5]
 		wet = 0.8 if rain > 0.0 else wet
+		Sea.settle(wind_strength)
 	weather_changed.emit(w)
 	_apply(true)
 
@@ -272,6 +273,7 @@ func _process(delta: float) -> void:
 	fog = lerpf(fog, t[3], k)
 	wind_strength = lerpf(wind_strength, t[4], k)
 	deck = lerpf(deck, t[5], k)
+	Sea.update(delta, wind_strength)
 	if rain > 0.05:
 		wet = minf(1.0, wet + delta * 0.03 * rain * quick)
 	else:
@@ -411,7 +413,8 @@ func _apply(_force: bool) -> void:
 	var shadows := (use_sun and sun.light_energy > 0.2) or (not use_sun and quality >= 2 and sun.light_energy > 0.05)
 	sun.light_energy += flash * 1.5
 	sun.shadow_enabled = shadows
-	sun.light_specular = 0.6 + 0.4 * day_f
+	# no sharp sun glints through a rain deck
+	sun.light_specular = (0.6 + 0.4 * day_f) * (1.0 - deck * 0.95)
 	# ambient, fog, exposure
 	var hor_day := Color(0.6, 0.72, 0.86)
 	var hor_night := Color(0.035, 0.045, 0.08)
@@ -432,7 +435,6 @@ func _apply(_force: bool) -> void:
 	env.ambient_light_color = Color(0.22, 0.27, 0.4)
 	env.ambient_light_energy = lerpf(0.55, 1.0, day_f) * (1.0 - dark * 0.25) + flash * 0.6
 	env.tonemap_exposure = lerpf(1.55, 1.0, day_f) * (1.0 + dark * 0.25)
-	water_mat.set_shader_parameter("storm", clampf((wind_strength - 0.6) * 2.5, 0.0, 1.0))
 	# interiors: lit by their own lamps and window light
 	sun.visible = not indoor
 	water.visible = not indoor
