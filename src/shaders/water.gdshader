@@ -30,7 +30,7 @@ varying vec2 v_slope;
 varying float v_crest;
 
 float water_depth(vec2 xz) {
-	vec2 uv = (xz + 2048.0) / 4096.0;
+	vec2 uv = (xz + 3072.0) / 6144.0;
 	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
 		return 40.0;
 	}

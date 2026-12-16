@@ -573,8 +573,8 @@ func _pan(rel: Vector2) -> void:
 		var r := Vector3(cos(_c3_yaw), 0, -sin(_c3_yaw))
 		var f := Vector3(-sin(_c3_yaw), 0, -cos(_c3_yaw))
 		_c3_center += r * (-rel.x * k) + f * (rel.y * k)
-		_c3_center.x = clampf(_c3_center.x, -2000.0, 2000.0)
-		_c3_center.z = clampf(_c3_center.z, -2000.0, 2000.0)
+		_c3_center.x = clampf(_c3_center.x, -3000.0, 3000.0)
+		_c3_center.z = clampf(_c3_center.z, -3000.0, 3000.0)
 	else:
 		center_px -= rel / zoom
 		center_px = center_px.clamp(Vector2.ZERO, Vector2(MapData.SIZE, MapData.SIZE))

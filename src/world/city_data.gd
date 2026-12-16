@@ -5,11 +5,11 @@ extends RefCounted
 ## tunnel), blocks, lots, buildings, points of interest and pedestrian spots.
 ## Pure data: no nodes are created here, so it can run on a worker thread.
 
-const WORLD_HALF := 2048.0
+const WORLD_HALF := 3072.0
 const CELL := 8.0
-const HM_N := 513
+const HM_N := 769
 const CHUNK := 128.0
-const CHUNKS := 32
+const CHUNKS := 48
 const BASE_H := 3.0
 const CURB := 0.15
 const GRID_X0 := -1300.0
@@ -24,10 +24,13 @@ const BRIDGE_TOP := 14.0
 const TUNNEL_X := 296.0
 const TUNNEL_Z_S := -1072.0
 const TUNNEL_Z_N := -1264.0
-const GEN_VERSION := 11
+const GEN_VERSION := 12
 const PORTAL_H := 12.0
 const KEYS_X := -880.0           # Keys Causeway: from the beach boulevard south to Cypress Keys
 const KEYS_Z := 1120.0           # where the causeway lands on the keys
+const VALLE_X := 350.0           # Valle Dorado: farm town in the golden valley north of the hills
+const VALLE_Z := -2400.0
+const VALLE_H := 12.0
 
 const RC := CityStyle.RC
 const K := CityStyle.K
@@ -177,6 +180,8 @@ func district_at(x: float, z: float) -> int:
 		return D.KEYS
 	if land_sdf(x, z) < 0.0:
 		return D.OCEAN
+	if z < -1880.0 and x > -1520.0:
+		return D.VALLE
 	if z > 640.0:
 		return D.BEACH
 	if z < GRID_Z0 - 20.0:
@@ -233,6 +238,7 @@ func land_sdf(x: float, z: float) -> float:
 	var d := _poly_sdf(x, z, _MAINLAND)
 	d = maxf(d, _poly_sdf(x, z, _ISLAND))
 	d = maxf(d, _poly_sdf(x, z, _KEYS))
+	d = maxf(d, _poly_sdf(x, z, _NORTH))
 	d = maxf(d, 45.0 - Vector2(x + 1640.0, z + 1960.0).length())  # lighthouse islet (north-west)
 	return d
 
@@ -243,6 +249,10 @@ const _MAINLAND := [Vector2(-1760, -1890), Vector2(1310, -1890), Vector2(1310, -
 const _KEYS := [Vector2(-1660, 1110), Vector2(-1260, 1040), Vector2(-900, 1035), Vector2(-560, 1080),
 	Vector2(-300, 1200), Vector2(-280, 1460), Vector2(-520, 1720), Vector2(-960, 1850), Vector2(-1380, 1800),
 	Vector2(-1700, 1580), Vector2(-1790, 1320)]
+# Valle Dorado and the Sierra: the wide country north of the hills, up to the north coast
+const _NORTH := [Vector2(-1300, -1860), Vector2(-1460, -2250), Vector2(-1320, -2620), Vector2(-800, -2800),
+	Vector2(100, -2850), Vector2(1000, -2830), Vector2(1800, -2680), Vector2(2350, -2300), Vector2(2450, -1800),
+	Vector2(2200, -1350), Vector2(1700, -1150), Vector2(1330, -1250), Vector2(1250, -1860)]
 const _ISLAND := [Vector2(1500, 520), Vector2(1990, 520), Vector2(2010, 1350), Vector2(1510, 1370), Vector2(1475, 900)]
 
 static func _poly_sdf(x: float, z: float, poly: Array) -> float:
@@ -372,6 +382,14 @@ func _hills(x: float, z: float) -> float:
 	var rx := (x - TUNNEL_X) / 420.0
 	var rz := (z - (TUNNEL_Z_S + TUNNEL_Z_N) * 0.5) / 95.0
 	h += 105.0 * exp(-(rx * rx + rz * rz)) * smoothstep(GRID_Z0 - 120.0, GRID_Z0 - 330.0, z)
+	# Valle Dorado: the hills roll down into a wide, gentle valley; the Sierra rises in the east
+	var v := smoothstep(-1700.0, -2050.0, z)
+	if v > 0.0:
+		var hv := 7.0 + n * 22.0 + smoothstep(1500.0, 2200.0, x) * (30.0 + n * 70.0)
+		h = lerpf(h, hv, v)
+		# the town sits on a level shelf
+		var dt := maxf(maxf(absf(x - VALLE_X) - 300.0, absf(z - VALLE_Z) - 210.0), 0.0)
+		h = lerpf(h, VALLE_H - BASE_H, smoothstep(140.0, 0.0, dt) * v)
 	return h
 
 func _gen_heightmap_base() -> void:
@@ -381,7 +399,7 @@ func _gen_heightmap_base() -> void:
 	hm_core.resize(HM_N * HM_N)
 	hm_core.fill(0)
 	var cs := 32.0
-	var cn := 129
+	var cn := int(2.0 * WORLD_HALF / cs) + 1
 	var sdf := PackedFloat32Array()
 	sdf.resize(cn * cn)
 	for j in cn:
@@ -557,7 +575,10 @@ func _gen_special_roads() -> void:
 		Vector2(560, -1520), Vector2(760, -1460), Vector2(900, -1330), Vector2(1020, -1150), Vector2(1080, -980),
 		Vector2(node_pos[ne].x, -840.0), Vector2(node_pos[ne].x, node_pos[ne].z)]
 	var north_loop := _profile(_spline(ctrl, 8.0), yn, BASE_H, 0.09, true, true)
-	add_edge(n_pn, ne, RC.HILL, north_loop, "Northwood Drive")
+	var k_top := _min_z_index(north_loop)
+	var n_top := add_node(north_loop[k_top], false)
+	add_edge(n_pn, n_top, RC.HILL, north_loop.slice(0, k_top + 1), "Northwood Drive")
+	add_edge(n_top, ne, RC.HILL, north_loop.slice(k_top), "Northwood Drive")
 	_stamp_corridor(south, 5.5, 16.0, TUNNEL_Z_S, 1e9)
 	_stamp_corridor(north_loop, 5.5, 14.0, -1e9, TUNNEL_Z_N)
 	# holes at the portals so the tunnel can be entered
@@ -577,8 +598,13 @@ func _gen_special_roads() -> void:
 		Vector2(-700, -1250), Vector2(-620, -1080), Vector2(-560, -930), Vector2(node_pos[w1].x, -820.0),
 		Vector2(node_pos[w1].x, node_pos[w1].z)]
 	var mesa := _profile(_spline(mctrl, 8.0), BASE_H, BASE_H, 0.11, true, true)
-	add_edge(w0, w1, RC.HILL, mesa, "Palm Mesa Drive")
+	var k_mt := _min_z_index(mesa)
+	var n_mt := add_node(mesa[k_mt], false)
+	add_edge(w0, n_mt, RC.HILL, mesa.slice(0, k_mt + 1), "Palm Mesa Drive")
+	add_edge(n_mt, w1, RC.HILL, mesa.slice(k_mt), "Palm Mesa Drive")
 	_stamp_corridor(mesa, 5.0, 12.0)
+
+	_gen_valle_roads(n_top, n_mt)
 
 	_gen_keys_roads()
 
@@ -725,10 +751,17 @@ func _gen_keys_village() -> void:
 
 ## Distance from p to the nearest point of the Cypress Keys roads.
 func _keys_road_dist(p: Vector2) -> float:
+	return _road_dist(p, ["Cypress Loop", "Mangrove Road", "Keys Causeway"])
+
+
+## Distance from p to the nearest point of the named roads (all non-grid roads when names is empty).
+func _road_dist(p: Vector2, names: Array) -> float:
 	var best := 1e9
 	for e in edge_pts.size():
-		var nm := edge_name[e]
-		if nm != "Cypress Loop" and nm != "Mangrove Road" and nm != "Keys Causeway":
+		if names.is_empty():
+			if edge_cls[e] != RC.HILL and edge_cls[e] != RC.SERVICE:
+				continue
+		elif not names.has(edge_name[e]):
 			continue
 		var pts := edge_pts[e]
 		for k in pts.size() - 1:
@@ -955,6 +988,7 @@ func _gen_buildings() -> void:
 				_perimeter_lots(b, 18.0, 26.0, minf(24.0, d * 0.45), K.HOUSE)
 	_gen_villas()
 	_gen_keys_village()
+	_gen_valle_town()
 	_assign_shop_identities()
 
 func _face_toward_street(cx: float, cz: float, b: Block) -> Vector2:
@@ -1467,3 +1501,172 @@ func poi_list(type: String) -> Array[Dictionary]:
 		if p["type"] == type:
 			out.append(p)
 	return out
+
+
+# ------------------------------------------------------------------ Valle Dorado
+const VALLE_XS := [-240.0, -120.0, 0.0, 120.0, 240.0]
+const VALLE_ZS := [-150.0, -50.0, 50.0, 150.0]
+const VALLE_EW := ["Granary Street", "Main Street", "Olive Street", "Harvest Street"]
+const VALLE_NS := ["Mill Lane", "Orchard Lane", "Plaza Lane", "Vine Lane", "Ranch Lane"]
+
+func _min_z_index(pts: PackedVector3Array) -> int:
+	var k := 0
+	for i in pts.size():
+		if pts[i].z < pts[k].z:
+			k = i
+	return k
+
+func _nearest_index(pts: PackedVector3Array, p: Vector2) -> int:
+	var k := 0
+	var best := 1e20
+	for i in pts.size():
+		var d := Vector2(pts[i].x, pts[i].z).distance_squared_to(p)
+		if d < best:
+			best = d
+			k = i
+	return k
+
+## The country north of the hills: Dorado Highway from the top of Northwood Drive down into the
+## valley, Mesa Pass from Palm Mesa, the Sierra Road loop through the eastern mountains and the
+## street grid of the farm town Valle Dorado.
+func _gen_valle_roads(n_top: int, n_mt: int) -> void:
+	var y := VALLE_H
+	# town grid
+	var gn := {}
+	for iz in VALLE_ZS.size():
+		for ix in VALLE_XS.size():
+			gn[Vector2i(ix, iz)] = add_node(Vector3(VALLE_X + VALLE_XS[ix], y, VALLE_Z + VALLE_ZS[iz]), false)
+	for iz in VALLE_ZS.size():
+		for ix in VALLE_XS.size():
+			var a: int = gn[Vector2i(ix, iz)]
+			if ix + 1 < VALLE_XS.size():
+				var b: int = gn[Vector2i(ix + 1, iz)]
+				var pts := PackedVector3Array([node_pos[a], node_pos[a].lerp(node_pos[b], 0.5), node_pos[b]])
+				add_edge(a, b, RC.HILL, pts, VALLE_EW[iz])
+				_stamp_corridor(pts, 6.5, 10.0)
+			if iz + 1 < VALLE_ZS.size():
+				var b: int = gn[Vector2i(ix, iz + 1)]
+				var pts := PackedVector3Array([node_pos[a], node_pos[a].lerp(node_pos[b], 0.5), node_pos[b]])
+				add_edge(a, b, RC.HILL, pts, VALLE_NS[ix])
+				_stamp_corridor(pts, 6.5, 10.0)
+	# Dorado Highway: top of Northwood Drive -> south edge of town
+	var tp := node_pos[n_top]
+	var n_s: int = gn[Vector2i(3, VALLE_ZS.size() - 1)]
+	var sp := node_pos[n_s]
+	var hctrl := [Vector2(tp.x, tp.z), Vector2(tp.x + 20.0, tp.z - 90.0), Vector2(610, -1700), Vector2(640, -1860),
+		Vector2(580, -2040), Vector2(sp.x, sp.z + 110.0), Vector2(sp.x, sp.z)]
+	var hw := _profile(_spline(hctrl, 8.0), tp.y, y, 0.08, true, true)
+	var k_mid := _nearest_index(hw, Vector2(640, -1860))
+	var n_mid := add_node(hw[k_mid], false)
+	add_edge(n_top, n_mid, RC.HILL, hw.slice(0, k_mid + 1), "Dorado Highway")
+	add_edge(n_mid, n_s, RC.HILL, hw.slice(k_mid), "Dorado Highway")
+	_stamp_corridor(hw, 5.5, 14.0)
+	# Mesa Pass: top of Palm Mesa Drive -> west edge of town
+	var mp := node_pos[n_mt]
+	var n_w: int = gn[Vector2i(0, 1)]
+	var wp := node_pos[n_w]
+	var mctrl := [Vector2(mp.x, mp.z), Vector2(mp.x - 40.0, mp.z - 80.0), Vector2(-1080, -1700), Vector2(-920, -1960),
+		Vector2(-560, -2220), Vector2(-200, -2420), Vector2(wp.x - 110.0, wp.z), Vector2(wp.x, wp.z)]
+	var mesa := _profile(_spline(mctrl, 8.0), mp.y, y, 0.09, true, true)
+	add_edge(n_mt, n_w, RC.HILL, mesa, "Mesa Pass")
+	_stamp_corridor(mesa, 5.5, 14.0)
+	# Sierra Road: east edge of town round the mountains back to the highway
+	var n_e: int = gn[Vector2i(VALLE_XS.size() - 1, 1)]
+	var ep := node_pos[n_e]
+	var mid := node_pos[n_mid]
+	var sctrl := [Vector2(ep.x, ep.z), Vector2(ep.x + 110.0, ep.z), Vector2(1100, -2560), Vector2(1650, -2560),
+		Vector2(2080, -2260), Vector2(2180, -1820), Vector2(1980, -1480), Vector2(1600, -1330), Vector2(1250, -1520),
+		Vector2(900, -1780), Vector2(mid.x + 90.0, mid.z + 10.0), Vector2(mid.x, mid.z)]
+	var sierra := _profile(_spline(sctrl, 8.0), y, mid.y, 0.09, true, true)
+	add_edge(n_e, n_mid, RC.HILL, sierra, "Sierra Road")
+	_stamp_corridor(sierra, 5.5, 14.0)
+	# level the town shelf under the grid (the roads above only stamp their corridors)
+	_stamp_pad(Vector2(VALLE_X, VALLE_Z), 20.0, y - 0.05)
+
+
+## Valle Dorado: shops and diners on Main Street, houses on the other streets, farms along the roads.
+func _gen_valle_town() -> void:
+	var town_roads: Array = VALLE_EW + VALLE_NS
+	for e in edge_pts.size():
+		if not town_roads.has(edge_name[e]):
+			continue
+		var a := node_pos[edge_a[e]]
+		var b := node_pos[edge_b[e]]
+		var dir := Vector2(b.x - a.x, b.z - a.z)
+		var length := dir.length()
+		dir /= length
+		var main := edge_name[e] == "Main Street"
+		for side: float in [-1.0, 1.0]:
+			var nrm := Vector2(-dir.y, dir.x) * side
+			var t := 16.0
+			while t < length - 16.0:
+				var w := rng.randf_range(12.0, 18.0) if main else rng.randf_range(10.0, 14.0)
+				var dpt := rng.randf_range(11.0, 15.0) if main else rng.randf_range(9.0, 12.0)
+				var c := Vector2(a.x, a.z) + dir * (t + w * 0.5) + nrm * (5.5 + dpt * 0.5)
+				t += w + rng.randf_range(3.0, 7.0)
+				if t > length - 12.0:
+					break
+				if _road_dist(c, ["Dorado Highway", "Mesa Pass", "Sierra Road"]) < 0.5 * Vector2(w, dpt).length() + 6.0:
+					continue
+				if not main and rng.randf() < 0.2:
+					continue
+				var kind := K.SHOP if main and rng.randf() < 0.8 else K.HOUSE
+				# the lot spans w along the street and dpt away from it
+				var along_x := absf(dir.x) > 0.5
+				var bd := _new_building(c.x, c.y, w if along_x else dpt, dpt if along_x else w, -nrm, kind, null)
+				bd.district = D.VALLE
+				bd.base_y = VALLE_H + 0.05
+				bd.style = _style_for(kind, D.VALLE)
+				bd.floors = 2 if main or rng.randf() < 0.3 else 1
+				bd.h = 3.4 * bd.floors + 1.2
+				bd.roof = 1 if kind == K.HOUSE and rng.randf() < 0.5 else (2 if kind == K.HOUSE else 0)
+				bd.ground_style = F.SHOP_BRICK if kind == K.SHOP else -1
+				bd.name = "House" if kind == K.HOUSE else ""
+				bd.door = Vector3(c.x - nrm.x * dpt * 0.5, bd.base_y, c.y - nrm.y * dpt * 0.5)
+				bd.door_dir = Vector3(-nrm.x, 0, -nrm.y)
+	# farmsteads along the country roads: a barn and a farmhouse on a flat yard
+	for e in edge_pts.size():
+		var nm := edge_name[e]
+		if nm != "Dorado Highway" and nm != "Mesa Pass" and nm != "Sierra Road":
+			continue
+		var pts := edge_pts[e]
+		var acc := 0.0
+		var next_at := 140.0
+		for k in range(1, pts.size() - 1):
+			acc += Vector2(pts[k].x, pts[k].z).distance_to(Vector2(pts[k - 1].x, pts[k - 1].z))
+			if acc < next_at or pts[k].z > -1880.0:
+				continue
+			next_at = acc + rng.randf_range(220.0, 320.0)
+			var dir := Vector2(pts[k + 1].x - pts[k - 1].x, pts[k + 1].z - pts[k - 1].z).normalized()
+			var nrm := Vector2(-dir.y, dir.x) * (1.0 if rng.randf() < 0.5 else -1.0)
+			var c := Vector2(pts[k].x, pts[k].z) + nrm * 34.0
+			if land_sdf(c.x, c.y) < 60.0 or _road_dist(c, []) < 26.0:
+				continue
+			if absf(c.x - VALLE_X) < 380.0 and absf(c.y - VALLE_Z) < 290.0:
+				continue
+			var yy := pts[k].y + 0.2
+			_stamp_pad(c, 26.0, yy - 0.05)
+			var drive := PackedVector3Array([Vector3(pts[k].x, pts[k].y, pts[k].z), Vector3(c.x, yy, c.y)])
+			_stamp_corridor(drive, 2.5, 8.0)
+			driveways.append(drive)
+			var yaw := atan2(-nrm.x, -nrm.y)
+			var barn := _new_building(c.x + dir.x * 12.0, c.y + dir.y * 12.0, 16.0, 22.0, -nrm, K.WAREHOUSE, null)
+			barn.district = D.VALLE
+			barn.yaw = yaw
+			barn.base_y = yy
+			barn.style = F.WAREHOUSE
+			barn.h = 8.5
+			barn.roof = 1
+			barn.name = "Barn"
+			barn.tint = Color(1.0, 0.72, 0.66)
+			var fh := _new_building(c.x - dir.x * 14.0, c.y - dir.y * 14.0, 12.0, 10.0, -nrm, K.HOUSE, null)
+			fh.district = D.VALLE
+			fh.yaw = yaw
+			fh.base_y = yy
+			fh.style = F.VILLA_SHUTTERS
+			fh.h = 6.0
+			fh.floors = 2
+			fh.roof = 2
+			fh.name = "Farmhouse"
+			fh.door = Vector3(fh.cx - nrm.x * 5.0, yy, fh.cz - nrm.y * 5.0)
+			fh.door_dir = Vector3(-nrm.x, 0, -nrm.y)

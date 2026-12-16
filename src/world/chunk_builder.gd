@@ -608,6 +608,8 @@ func splat(x: float, z: float, h: float, ny: float, core: bool) -> Color:
 		dirt += 0.25
 	if z > 980.0 and x < -150.0:
 		dirt += 0.3 * (1.0 - smoothstep(1.2, 2.2, h))
+	if z < -1880.0 and x > -1520.0 and x < 1500.0:
+		dirt += 0.35  # Valle Dorado: dry golden fields
 	if core:
 		dirt += 0.8
 	rock = clampf(rock, 0.0, 1.0) * (1.0 - sand)

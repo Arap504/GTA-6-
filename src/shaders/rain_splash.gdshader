@@ -9,7 +9,7 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 uniform float intensity = 0.0;
 uniform float box = 26.0;
 uniform sampler2D height_tex : filter_linear, repeat_disable;
-uniform float world_half = 2048.0;
+uniform float world_half = 3072.0;
 uniform vec3 tint : source_color = vec3(0.72, 0.76, 0.82);
 uniform float opacity = 0.55;
 

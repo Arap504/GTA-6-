@@ -1,7 +1,7 @@
 class_name WorldStreamer
 extends Node3D
 ## Streams Solmare Bay around a focus point.
-## * Far LOD: every chunk is always present inside one of 64 super-chunk meshes (4x4 chunks)
+## * Far LOD: every chunk is always present inside one of FAR_N^2 super-chunk meshes (4x4 chunks)
 ##   built once in worker threads. Individual chunks are hidden on the GPU via the global
 ##   `near_mask` texture when their detailed version is on screen.
 ## * Near LOD0: chunks within `near_radius` are generated in worker threads and instanced on the
@@ -21,6 +21,7 @@ var focus := Vector3.ZERO
 var focus_vel := Vector3.ZERO
 var near_radius := 260.0
 var phys_radius := 170.0
+const FAR_N := CityData.CHUNKS / 4
 var far_range := 2600.0
 var max_jobs := 2
 var cast_shadows := true
@@ -89,13 +90,13 @@ func _make_bulb_mesh() -> ArrayMesh:
 
 # ----------------------------------------------------------------- far LOD
 func build_far_async() -> void:
-	far_meshes.resize(64)
+	far_meshes.resize(FAR_N * FAR_N)
 	_far_done = 0
-	_far_task = WorkerThreadPool.add_group_task(_far_job, 64, -1, true, "far lod")
+	_far_task = WorkerThreadPool.add_group_task(_far_job, FAR_N * FAR_N, -1, true, "far lod")
 
 
 func _far_job(i: int) -> void:
-	var m := cb.build_far(Vector2i(i % 8, i / 8))
+	var m := cb.build_far(Vector2i(i % FAR_N, i / FAR_N))
 	_mutex.lock()
 	far_meshes[i] = m
 	_far_done += 1
@@ -106,7 +107,7 @@ func far_progress_ratio() -> float:
 	_mutex.lock()
 	var d := _far_done
 	_mutex.unlock()
-	return d / 64.0
+	return d / float(FAR_N * FAR_N)
 
 
 func _finish_far() -> void:

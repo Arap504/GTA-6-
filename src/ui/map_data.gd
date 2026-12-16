@@ -1,13 +1,13 @@
 class_name MapData
 extends Node
 ## The 2D map of Solmare Bay, rendered once after the city is generated: a 2048 px texture over the
-## 4096 m world (north = -z = up) with sea, beaches, hill shading, blocks, roads and building
+## 6144 m world (north = -z = up) with sea, beaches, hill shading, blocks, roads and building
 ## footprints. Shared by the minimap and the full-screen map, together with the list of places.
 
 signal built
 
 const SIZE := 2048
-const WORLD := 4096.0
+const WORLD := 6144.0
 const PX := SIZE / WORLD           # texture pixels per metre
 
 const C_SIDEWALK := Color(0.215, 0.225, 0.245)
