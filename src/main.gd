@@ -442,7 +442,7 @@ func _start_ai() -> void:
 
 ## Starter vehicles parked along the kerb near the spawn point, plus a boat at the marina.
 func _spawn_demo_vehicles() -> void:
-	var ids := ["velo", "vantor", "terra", "vela", "police", "pico", "kestrel", "ridge", "cab"]
+	var ids := ["velo", "vantor", "terra", "police", "pico", "kestrel", "ridge", "cab"]
 	if _test_veh != "" and VehicleSpecs.is_aircraft(_test_veh):
 		airfield.activate_now()
 		var av := airfield.nearest(Airfield.CENTER, _test_veh)

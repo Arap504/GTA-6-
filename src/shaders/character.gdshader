@@ -2,7 +2,7 @@
 // 5 head/face, 6 accent, 7 eyes-dark). Colours come from per-instance uniforms so one mesh variant
 // serves many different people.
 shader_type spatial;
-render_mode cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D faces : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
@@ -64,7 +64,10 @@ void fragment() {
 		BACKLIGHT = c * 0.25;
 	}
 	if (slot == 12) {
-		// textured NPC-pack character
+		// textured NPC-pack character (thin clothing shells: draw both sides)
+		if (!FRONT_FACING) {
+			NORMAL = -NORMAL;
+		}
 		c = texture(npc_atlas, UV).rgb;
 		rough = 0.75;
 		spec = 0.3;

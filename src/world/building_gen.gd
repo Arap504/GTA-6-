@@ -75,6 +75,8 @@ static func build(o: ChunkBuilder.Out, cb: ChunkBuilder, bd: CityData.Building) 
 		var pl := footprint(bd, sc)
 		if bd.neon >= 0:
 			_neon(o, fr, bd, pl, yb, yt, t == 0)
+		if t == tiers - 1:
+			_billboards(o, fr, bd, sc, y0 + h * float(fracs[0]), yt)
 		var band := -1
 		if t == 0 and bd.ground_style >= 0:
 			band = bd.ground_style
@@ -174,6 +176,9 @@ static func _neon(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: Pac
 	var pm := o.g("props")
 	var col: Color = CityStyle.NEON[bd.neon]
 	PropGen.mat(pm, col, 0.35, 0.0, 4.0)
+	var gb: MeshBuilder = o.g("neonglow") if o.lod == 0 else null
+	if gb != null:
+		gb.cur_col = col
 	var n := pl.size()
 	var bands: Array[float] = [yt - 0.55]
 	var deco := bd.kind == CityStyle.K.HOTEL or (bd.h > 30.0 and bd.seed % 3 == 0)
@@ -195,6 +200,18 @@ static func _neon(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: Pac
 			var th := 0.5 if y == bands[0] else 0.3
 			pm.quad(Vector3(wa.x, y - th, wa.y) + off, Vector3(wb.x, y - th, wb.y) + off, Vector3(wb.x, y, wb.y) + off, Vector3(wa.x, y, wa.y) + off,
 				nrm, Vector2(4, 0), Vector2(4, 0), Vector2(4, 0), Vector2(4, 0))
+			if gb != null:
+				# soft halo round the tube
+				var hh := 1.5
+				var o2 := off * 2.0
+				gb.quad(Vector3(wa.x, y - th - hh, wa.y) + o2, Vector3(wb.x, y - th - hh, wb.y) + o2, Vector3(wb.x, y + hh, wb.y) + o2, Vector3(wa.x, y + hh, wa.y) + o2,
+					nrm, Vector2(0, 0), Vector2(0, 0), Vector2(0, 1), Vector2(0, 1))
+		if first and o.lod == 0 and length > 5.0:
+			# the trim lights the pavement in front of the wall (and streaks on wet ground)
+			var mid := (wa + wb) * 0.5
+			var g0 := Vector3(mid.x, bd.base_y + 0.12, mid.y)
+			PropGen.light_pool(o, g0 + nrm * 3.5, clampf(length * 0.45, 4.0, 10.0), col)
+			PropGen.wet_reflection(o, g0 + nrm * 0.4, minf(yt - yb, 14.0), col, 0.7)
 		if first and o.lod == 0 and bd.h > 22.0 and n <= 8:
 			# vertical strip down the corner at a, facing out along the corner's diagonal
 			var pa := pl[(i + n - 1) % n]
@@ -206,6 +223,86 @@ static func _neon(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: Pac
 			var y0 := yb + minf(5.0, (yt - yb) * 0.2)
 			pm.quad(c - side + Vector3(0, y0, 0), c + side + Vector3(0, y0, 0), c + side + Vector3(0, yt - 0.6, 0), c - side + Vector3(0, yt - 0.6, 0),
 				diag, Vector2(4, 0), Vector2(4, 0), Vector2(4, 0), Vector2(4, 0))
+			if gb != null:
+				var s2 := side * 8.0
+				var c2 := c + diag * 0.15
+				gb.quad(c2 - s2 + Vector3(0, y0, 0), c2 + s2 + Vector3(0, y0, 0), c2 + s2 + Vector3(0, yt - 0.6, 0), c2 - s2 + Vector3(0, yt - 0.6, 0),
+					diag, Vector2(0, 0), Vector2(0, 1), Vector2(0, 1), Vector2(0, 0))
+
+
+## Big LED billboards (ads.gdshader): a screen on the front wall of tall buildings and/or one
+## on a steel frame on the roof, lit by spot lamps. Neon buildings always get one, others now and then.
+static func _billboards(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, sc: float, y_tier0: float, y_top: float) -> void:
+	if bd.kind == K.HOUSE or bd.kind == K.VILLA or bd.h < 9.0:
+		return
+	var pick := bd.seed % 7
+	if bd.neon < 0 and pick != 0:
+		return
+	var d3 := bd.door_dir
+	d3.y = 0.0
+	if d3.length() < 0.1:
+		return
+	d3 = d3.normalized()
+	var right := Vector3(d3.z, 0, -d3.x)
+	var bsd := Basis(right, Vector3.UP, d3)
+	var ax := fr.dir(Vector2(1, 0))
+	var az := fr.dir(Vector2(0, 1))
+	var c := Vector3(bd.cx, 0, bd.cz)
+	var pm := o.g("props")
+	var ab := o.g("ads")
+	var y0 := bd.base_y
+	var wall := bd.h >= 18.0 and (bd.seed / 7) % 2 == 0
+	var roof := not wall or bd.h < 70.0
+	if wall:
+		var fw := absf(right.dot(ax)) * bd.sx + absf(right.dot(az)) * bd.sz
+		var bw := clampf(fw * 0.6, 7.0, 18.0)
+		var bh := bw * 0.5
+		var depth := (Vector3(bd.door.x, 0, bd.door.z) - c).dot(d3)
+		var ytop := y_tier0 - 2.5
+		if ytop - bh > y0 + 8.0:
+			var p := c + d3 * (depth + 0.45)
+			_board(o, pm, ab, p + Vector3(0, ytop - bh, 0), right, d3, bsd, bw, bh, bd.seed)
+			PropGen.light_pool(o, Vector3(p.x, y0 + 0.12, p.z) + d3 * 5.0, bw * 0.55, Color(0.85, 0.9, 1.0))
+	if roof:
+		var tw := (absf(right.dot(ax)) * bd.sx + absf(right.dot(az)) * bd.sz) * sc
+		var bw := clampf(tw * 0.8, 5.0, 14.0)
+		var bh := bw * 0.5
+		var yb := y_top + 2.2
+		var p := c
+		_board(o, pm, ab, p + Vector3(0, yb, 0), right, d3, bsd, bw, bh, bd.seed + 3)
+		# a second screen on the back, facing the other way
+		ab.cur_uv2 = Vector2(float((absi(bd.seed) + 4) % 8), 0.5)
+		ab.card(p + Vector3(0, yb, 0) - d3 * 0.25, -right * (bw * 0.5), bh, Rect2(0, 0, 1, 1), -d3)
+		if o.lod != 0:
+			return
+		# legs and braces down to the roof
+		PropGen.mat(pm, Color(0.2, 0.21, 0.23), 0.5, 0.7)
+		for sx: float in [-0.38, 0.0, 0.38]:
+			var lp := p + right * (bw * sx) - d3 * 0.3
+			pm.box(lp + Vector3(0, y_top + 1.1, 0), Vector3(0.25, 2.3 + bh * 0.6, 0.25), bsd)
+			pm.box(lp - d3 * 1.2 + Vector3(0, y_top + 0.9, 0), Vector3(0.18, 1.8, 0.18), bsd)
+		pm.box(p - d3 * 0.3 + Vector3(0, yb - 0.1, 0), Vector3(bw, 0.12, 1.4), bsd)
+
+
+static func _board(o: ChunkBuilder.Out, pm: MeshBuilder, ab: MeshBuilder, base: Vector3, right: Vector3, d3: Vector3, bsd: Basis, bw: float, bh: float, seed: int) -> void:
+	# frame and back
+	PropGen.mat(pm, Color(0.07, 0.07, 0.08), 0.5, 0.6)
+	pm.box(base + Vector3(0, bh * 0.5, 0) - d3 * 0.12, Vector3(bw + 0.4, bh + 0.4, 0.22), bsd)
+	# screen
+	ab.cur_col = Color.WHITE
+	ab.cur_uv2 = Vector2(float(absi(seed) % 8), float(absi(seed / 8) % 97) / 97.0)
+	ab.card(base + d3 * 0.01, right * (bw * 0.5), bh, Rect2(0, 0, 1, 1), d3)
+	if o.lod != 0:
+		return
+	# spot lamps on arms over the top edge
+	PropGen.mat(pm, Color(1.0, 0.92, 0.8), 0.5, 0.0, 1.0)
+	for k in 3:
+		var x := (float(k) - 1.0) * bw * 0.33
+		pm.box(base + right * x + Vector3(0, bh + 0.35, 0) + d3 * 0.7, Vector3(0.35, 0.18, 0.3), bsd)
+	PropGen.mat(pm, Color(0.15, 0.15, 0.16), 0.5, 0.6)
+	for k in 3:
+		var x := (float(k) - 1.0) * bw * 0.33
+		pm.box(base + right * x + Vector3(0, bh + 0.25, 0) + d3 * 0.35, Vector3(0.06, 0.06, 0.8), bsd)
 
 
 # --------------------------------------------------------------------- roofs

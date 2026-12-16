@@ -10,9 +10,15 @@ global uniform float wetness;
 global uniform sampler2D near_mask; // 32x32: r=1 far LOD visible, r=0 chunk drawn by near LOD
 
 varying float mode;
+varying vec3 wp;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
 
 void vertex() {
 	mode = UV.x;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (far_lod && texelFetch(near_mask, ivec2(round(CUSTOM0.xy * 255.0)), 0).r < 0.5) {
 		VERTEX = vec3(0.0);
 	}
@@ -24,8 +30,21 @@ void fragment() {
 	float m = UV2.y;
 	vec3 em = vec3(0.0);
 	if (mode > 3.5) {
-		// neon trim: saturated glow at night, a faint pastel glow by day
-		em = col * (0.12 + night * 1.15);
+		// neon trim: saturated glow at night, a faint pastel glow by day; animated per block
+		// (running chase, breathing, colour cycle or steady)
+		float h = hash(floor(wp.xz / 40.0));
+		vec3 nc = col;
+		float pat = 1.0;
+		if (h < 0.3) {
+			pat = 0.3 + 0.7 * pow(0.5 + 0.5 * sin((wp.x + wp.z) * 0.45 + wp.y * 0.55 - TIME * 4.0), 2.0);
+		} else if (h < 0.55) {
+			pat = 0.55 + 0.45 * sin(TIME * 1.7 + h * 40.0);
+		} else if (h < 0.75) {
+			float s = fract(TIME * 0.12 + h * 7.0) * 3.0;
+			nc = s < 1.0 ? mix(nc, nc.brg, s) : (s < 2.0 ? mix(nc.brg, nc.gbr, s - 1.0) : mix(nc.gbr, nc, s - 2.0));
+		}
+		em = nc * (0.12 + night * 1.6 * mix(1.0, pat, night));
+		col = mix(col, nc, 0.6);
 		r = 0.3;
 	} else if (mode > 0.5 && mode < 1.5) {
 		em = col * night * 2.4;

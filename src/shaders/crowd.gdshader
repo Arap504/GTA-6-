@@ -5,7 +5,7 @@
 // b = shoes + 40 accent, a = face + 16 * props carried.
 // Bone matrices: bone_tex, 3 texels (matrix rows) per bone, one row per animation frame.
 shader_type spatial;
-render_mode cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform highp sampler2D bone_tex : filter_nearest, repeat_disable;
 uniform sampler2D faces : source_color, filter_linear_mipmap, repeat_disable;
@@ -133,7 +133,10 @@ void fragment() {
 		BACKLIGHT = c * 0.25;
 	}
 	if (slot == 12) {
-		// textured NPC-pack character
+		// textured NPC-pack character (thin clothing shells: draw both sides)
+		if (!FRONT_FACING) {
+			NORMAL = -NORMAL;
+		}
 		c = texture(npc_atlas, UV).rgb;
 		rough = 0.75;
 		spec = 0.3;

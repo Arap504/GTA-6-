@@ -925,7 +925,7 @@ func _show_dealer(tab: int) -> void:
 		ids.sort_custom(func(a: String, b: String) -> bool: return int(VehicleSpecs.get_spec(a)["price"]) < int(VehicleSpecs.get_spec(b)["price"]))
 		for id: String in ids:
 			var s := VehicleSpecs.get_spec(id)
-			if int(s["price"]) <= 0:
+			if int(s["price"]) <= 0 or s["body"] == VehicleSpecs.Body.BIKE:
 				continue
 			var n := 0
 			for r: Dictionary in Game.owned_vehicles:

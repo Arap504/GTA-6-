@@ -11,9 +11,9 @@ const GL := CityStyle.GL
 const RC := CityStyle.RC
 const D := CityStyle.D
 const CELLS := 16
-const FLAT_KEYS := ["ground", "road", "lightpool", "lightpool_always", "wetrefl"]
-const SOLID_KEYS := ["building", "props", "foliage", "signs"]
-const FAR_KEYS := ["ground", "road", "building", "props", "foliage"]
+const FLAT_KEYS := ["ground", "road", "lightpool", "lightpool_always", "wetrefl", "neonglow"]
+const SOLID_KEYS := ["building", "props", "foliage", "signs", "ads"]
+const FAR_KEYS := ["ground", "road", "building", "props", "foliage", "ads"]
 # metres per texture repeat for each ground layer
 const GL_SCALE := [4.0, 5.0, 6.0, 4.0, 3.0, 2.5, 6.0, 4.0, 3.0, 3.0]
 const VIS_LOWER := 0.3   # visual terrain is lowered under road corridors (no z-fighting)
@@ -414,6 +414,10 @@ static func mat_for(key: String, far: bool) -> Material:
 			return Mats.foliage_far if far else Mats.foliage
 		"signs":
 			return Mats.signs
+		"ads":
+			return Mats.ads_far if far else Mats.ads
+		"neonglow":
+			return Mats.neonglow
 		"lightpool":
 			return Mats.lightpool
 		"lightpool_always":

@@ -14,6 +14,9 @@ static var props_far: ShaderMaterial
 static var foliage: ShaderMaterial
 static var foliage_far: ShaderMaterial
 static var signs: ShaderMaterial
+static var ads: ShaderMaterial
+static var ads_far: ShaderMaterial
+static var neonglow: ShaderMaterial
 static var lightpool: ShaderMaterial
 static var lightpool_always: ShaderMaterial
 static var wetrefl: ShaderMaterial
@@ -78,6 +81,11 @@ static func init() -> void:
 
 	signs = _sm("res://src/shaders/signs.gdshader")
 	signs.set_shader_parameter("atlas", tex_signs)
+	ads = _sm("res://src/shaders/ads.gdshader")
+	ads.set_shader_parameter("atlas", load("res://assets/textures/ads.png"))
+	ads_far = ads.duplicate()
+	ads_far.set_shader_parameter("far_lod", true)
+	neonglow = _sm("res://src/shaders/neon_glow.gdshader")
 
 	lightpool = _sm("res://src/shaders/lightpool.gdshader")
 	lightpool.set_shader_parameter("tex", tex_misc)

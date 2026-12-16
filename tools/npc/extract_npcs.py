@@ -15,7 +15,7 @@ for k, o in enumerate(objs):
     bpy.ops.object.mode_set(mode='OBJECT')
     me = o.data
     tris0 = sum(len(p.vertices) - 2 for p in me.polygons)
-    target = 2600
+    target = 3400
     if tris0 > target:
         m = o.modifiers.new("dec", 'DECIMATE')
         m.ratio = target / tris0

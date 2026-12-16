@@ -24,7 +24,7 @@ IDX = {b[0]: i for i, b in enumerate(BONES)}
 REST = {b[0]: np.array(b[2], float) for b in BONES}
 # swing bones: target rest direction, source segment (from, to)
 SWING = {
-    "neck": ((0, 1, 0), ("Neck", "Head")),
+    "neck": ((0, 1, 0), ("Neck1", "Head")),
     "head": ((0, 1, 0), ("Head", "Head_end")),
     "upper_arm.R": (REST["lower_arm.R"] - REST["upper_arm.R"], ("RightArm", "RightForeArm")),
     "lower_arm.R": (REST["hand.R"] - REST["lower_arm.R"], ("RightForeArm", "RightHand")),
@@ -130,7 +130,7 @@ def pose(names, Pf, foot_rest):
     J = lambda n: Pf[names.index(n)]
     G = {}
     G["hips"] = frame(J("RightUpLeg") - J("LeftUpLeg"), J("Spine1") - J("Hips"))
-    G["chest"] = frame(J("RightArm") - J("LeftArm"), J("Neck") - J("Spine1"))
+    G["chest"] = frame(J("RightArm") - J("LeftArm"), J("Neck1") - J("Spine"))   # Neck sits on Spine1
     # spine halfway between (average of the two frames, re-orthonormalised)
     G["spine"] = frame(G["hips"][:, 0] + G["chest"][:, 0], G["hips"][:, 1] + G["chest"][:, 1])
     for b, _p, _r in BONES:

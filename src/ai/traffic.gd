@@ -19,9 +19,9 @@ extends Node3D
 enum Mode { RAIL, PHYS, PARKED }
 
 const MIX := [["vantor", 18.0], ["pico", 16.0], ["terra", 14.0], ["ridge", 9.0], ["cab", 7.0], ["cargo", 7.0],
-	["velo", 4.0], ["kestrel", 2.0], ["boxtruck", 4.5], ["bus", 3.0], ["vela", 5.0], ["ambulance", 0.7], ["police", 2.0]]
+	["velo", 4.0], ["kestrel", 2.0], ["boxtruck", 4.5], ["bus", 3.0], ["ambulance", 0.7], ["police", 2.0]]
 const PARK_MIX := [["vantor", 20.0], ["pico", 18.0], ["terra", 16.0], ["ridge", 10.0], ["cargo", 6.0], ["velo", 4.0],
-	["kestrel", 2.0], ["vela", 4.0]]
+	["kestrel", 2.0]]
 const PRESET_COUNT := [12, 18, 26, 34]
 const PRESET_RADIUS := [150.0, 180.0, 210.0, 240.0]
 const PRESET_PARKED := [10, 16, 24, 32]
@@ -227,7 +227,7 @@ func _pass_by(dt: float) -> void:
 	if _pass_t > 0.0:
 		return
 	_pass_t = 0.2
-	if Audio.playing_count("pass") >= 2:
+	if Audio.playing_count("pass") >= 1:
 		return
 	var now := Time.get_ticks_msec() * 0.001
 	for A in agents:
@@ -248,7 +248,7 @@ func _pass_by(dt: float) -> void:
 		if closest > 22.0 or now < float(_pass_cd.get(A, 0.0)):
 			continue
 		_pass_cd[A] = now + 8.0
-		var vol := clampf(sqrt(v2) / 22.0, 0.45, 1.0) * clampf(1.4 - closest / 22.0, 0.4, 1.0)
+		var vol := 0.5 * clampf(sqrt(v2) / 22.0, 0.45, 1.0) * clampf(1.4 - closest / 22.0, 0.4, 1.0)
 		if Audio.play_on("pass", A.root, vol):
 			break
 	if _pass_cd.size() > 64:
