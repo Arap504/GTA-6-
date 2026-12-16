@@ -699,4 +699,5 @@ const STRINGS := {
 	"Fonts": "Yazı tipleri",
 	"Icons": "Simgeler",
 	"All places, brands and people in this game are fictional.": "Bu oyundaki tüm yerler, markalar ve kişiler hayal ürünüdür.",
+	"An Iron Games Studios production": "Bir Iron Games Studios yapımı",
 }

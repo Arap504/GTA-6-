@@ -8,7 +8,7 @@ signal start_requested(new_game: bool)
 
 enum View { NONE, INTRO, LOADING, TITLE }
 
-const STUDIO := "HALCYON FORGE"
+const STUDIO := "IRON GAMES STUDIOS"
 const CARDS := [
 	["SOLMARE BAY", "Sunset over Marisol Beach"],
 	["NEON NIGHTS", "Downtown never sleeps"],
@@ -116,7 +116,7 @@ func _build_intro() -> void:
 	_intro.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_intro.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bg := ColorRect.new()
-	bg.color = Color(0.012, 0.014, 0.02)
+	bg.color = Color(0, 0, 0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_intro.add_child(bg)
 	var em := _Emblem.new()
@@ -226,7 +226,7 @@ func _build_title() -> void:
 	_menu_box.add_theme_constant_override("separation", 10)
 	_menu_box.visible = false
 	_title.add_child(_menu_box)
-	var ver := _lbl("v1.0  ·  Made with Godot Engine", 14, Color(1, 1, 1, 0.45), UiTheme.font_body)
+	var ver := _lbl("v1.0  ·  Iron Games Studios", 14, Color(1, 1, 1, 0.45), UiTheme.font_body)
 	ver.anchor_left = 1.0
 	ver.anchor_right = 1.0
 	ver.anchor_top = 1.0
@@ -371,12 +371,9 @@ func _open_credits() -> void:
 	var vb: VBoxContainer = s[1]
 	var lines := [
 		["GRAND OPEN WORLD", ""],
-		["A " + STUDIO + " production", ""],
+		["An Iron Games Studios production", ""],
 		["", ""],
-		["Design, code, world and vehicles", STUDIO],
-		["Engine", "Godot Engine (MIT licence)"],
-		["Fonts", "Inter, Rajdhani (SIL Open Font Licence)"],
-		["Icons", "Lucide (ISC licence)"],
+		["Design, code, world and vehicles", "Iron Games Studios"],
 		["", ""],
 		["All places, brands and people in this game are fictional.", ""],
 	]
@@ -512,7 +509,7 @@ func _test_shots() -> void:
 	# screenshots through the intro, the loading cards and the title screen, then quit
 	if _t < _shot_next:
 		return
-	_shot_next = _t + (2.2 if view == View.LOADING else 3.5)
+	_shot_next = _t + (2.2 if view == View.LOADING else 3.0)
 	DirAccess.make_dir_recursive_absolute(_shot_dir)
 	get_viewport().get_texture().get_image().save_png("%s/front_%02d.png" % [_shot_dir, _shot_n])
 	_shot_n += 1
@@ -701,54 +698,28 @@ class _Logo extends Control:
 
 
 class _Emblem extends Control:
-	## studio intro: an emblem that draws itself, the studio name, then "presents"
+	## studio intro: the Iron Games Studios logo fades in with a slow push-in, then "presents"
 	var t := 0.0
+	var logo: Texture2D = load("res://assets/branding/studio_logo.png")
 
 	func _draw() -> void:
-		var c := size * 0.5 - Vector2(0, 40)
-		var a := clampf(t / 0.6, 0.0, 1.0) * clampf((2.9 - t) / 0.4, 0.0, 1.0)
-		if a > 0.0:
-			var k := ease(clampf((t - 0.1) / 1.2, 0.0, 1.0), 0.35)
-			var r := 70.0
-			# hexagon outline drawing itself
-			var pts := PackedVector2Array()
-			for i in 7:
-				var an := -PI * 0.5 + i * TAU / 6.0
-				pts.append(c + Vector2(cos(an), sin(an)) * r)
-			var total := 6.0 * k
-			for i in 6:
-				var f := clampf(total - i, 0.0, 1.0)
-				if f > 0.0:
-					draw_line(pts[i], pts[i].lerp(pts[i + 1], f), Color(1.0, 0.72, 0.3, a), 5.0, true)
-			# a flame / anvil spark in the middle
-			var fl := clampf((t - 0.7) / 0.6, 0.0, 1.0) * a
-			if fl > 0.0:
-				var tri := PackedVector2Array([c + Vector2(0, -40), c + Vector2(26, 24), c + Vector2(0, 12), c + Vector2(-26, 24)])
-				draw_colored_polygon(tri, Color(1.0, 0.55, 0.25, fl))
-				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -18), c + Vector2(12, 16), c + Vector2(0, 10), c + Vector2(-12, 16)]),
-					Color(1.0, 0.92, 0.6, fl))
-			var ta := clampf((t - 0.9) / 0.5, 0.0, 1.0) * a
-			var f2: Font = UiTheme.font_title
-			var nm := FrontEnd.STUDIO
-			var spacing := 10.0 * (1.0 - ease(clampf((t - 0.9) / 1.5, 0.0, 1.0), 0.4)) + 4.0
-			var w := 0.0
-			for ch in nm:
-				w += f2.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x + spacing
-			var x := c.x - w * 0.5
-			for ch in nm:
-				draw_string(f2, Vector2(x, c.y + r + 70), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 46, Color(1, 1, 1, ta))
-				x += f2.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x + spacing
-			var s := "GAMES"
-			var sw := UiTheme.font_semi.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-			draw_string(UiTheme.font_semi, Vector2(c.x - sw * 0.5, c.y + r + 102), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.72, 0.3, ta * 0.9))
-		# second card: presents
-		var b := clampf((t - 3.1) / 0.5, 0.0, 1.0) * clampf((5.4 - t) / 0.4, 0.0, 1.0)
-		if b > 0.0:
-			var txt := tr("presents")
-			var f3: Font = UiTheme.font_semi
-			var tw := f3.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
-			draw_string(f3, Vector2(size.x * 0.5 - tw * 0.5, size.y * 0.5 - 10), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, b * 0.8))
-			var lw := 160.0 * ease(clampf((t - 3.1) / 1.2, 0.0, 1.0), 0.3)
-			draw_line(Vector2(size.x * 0.5 - lw, size.y * 0.5 + 14), Vector2(size.x * 0.5 + lw, size.y * 0.5 + 14), Color(1.0, 0.72, 0.3, b), 2.0)
+		var a := clampf(t / 0.8, 0.0, 1.0) * clampf((5.4 - t) / 0.5, 0.0, 1.0)
+		if a > 0.0 and logo != null:
+			var ts := logo.get_size()
+			var h := minf(size.y * 0.62, size.x * 0.5 * ts.y / ts.x)
+			h *= 0.94 + 0.06 * ease(clampf(t / 5.4, 0.0, 1.0), 0.6)
+			var w := h * ts.x / ts.y
+			var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.44 - h * 0.5, w, h)
+			draw_texture_rect(logo, r, false, Color(1, 1, 1, a))
+			# "presents" under the logo
+			var b := clampf((t - 2.2) / 0.6, 0.0, 1.0) * a
+			if b > 0.0:
+				var txt := tr("presents")
+				var f3: Font = UiTheme.font_semi
+				var tw := f3.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
+				var y := r.end.y + 44.0
+				draw_string(f3, Vector2(size.x * 0.5 - tw * 0.5, y), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color(1.0, 0.85, 0.6, b))
+				var lw := 140.0 * ease(clampf((t - 2.2) / 1.2, 0.0, 1.0), 0.3)
+				draw_line(Vector2(size.x * 0.5 - lw, y + 16), Vector2(size.x * 0.5 + lw, y + 16), Color(1.0, 0.6, 0.2, b), 2.0)
 		var hint := clampf((t - 1.0) / 0.5, 0.0, 1.0) * 0.35
 		draw_string(UiTheme.font_body, Vector2(size.x - 200, size.y - 28), tr("Tap to skip"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, hint))
