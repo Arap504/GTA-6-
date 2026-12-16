@@ -131,6 +131,12 @@ var _roll_k := 0.5
 var _r_drive := 0.33
 var _shift_t := 0.0
 var _rev_t := 0.0
+var revving := false        # brake and throttle held at a standstill: the engine revs against the brakes
+var _limit_t := 0.0
+var _launch_t := 0.0        # just let go of the brake after revving: the revs hold while the clutch bites
+var _launch_rpm := 0.0
+var _engine_audio: EngineAudio
+var _exhaust: Array[GPUParticles3D] = []
 var _rest_t := 0.0
 var _prev_v := Vector3.ZERO
 var _impacts: Array = []
@@ -423,6 +429,60 @@ func stop_engine() -> void:
 	engine_on = false
 
 
+## A gear change is under way (the engine's pull is cut).
+func shifting() -> bool:
+	return _shift_t > 0.0
+
+
+## Engine sound: the player's own vehicle, and the few nearest running vehicles with a driver.
+func _update_engine_audio(dt: float) -> void:
+	var mode := 0          # 0 none, 1 positional, 2 the player's
+	if driver != null and engine_on and not wrecked:
+		if is_player:
+			mode = 2
+		else:
+			var cam := get_viewport().get_camera_3d()
+			if cam:
+				var have := _engine_audio != null and _engine_audio.positional
+				var r := 85.0 if have else 60.0
+				if cam.global_position.distance_squared_to(global_position) < r * r and (have or EngineAudio.others < EngineAudio.MAX_OTHERS):
+					mode = 1
+	if _engine_audio:
+		var cur := 1 if _engine_audio.positional else 2
+		if (mode != 0 and mode != cur) or (mode == 0 and _engine_audio.silent()):
+			_engine_audio.queue_free()
+			_engine_audio = null
+	if _engine_audio == null:
+		if mode == 0:
+			return
+		_engine_audio = EngineAudio.new(self, mode == 1)
+		_engine_audio.position = _engine_pos()
+		add_child(_engine_audio)
+	_engine_audio.update(dt, mode != 0)
+
+
+## Smoke from the exhaust while the engine revs against the brakes.
+func _update_exhaust() -> void:
+	var want := 0.0
+	if revving and not wrecked:
+		want = 0.3 + 0.7 * clampf((rpm - _idle) / maxf(_redline - _idle, 1.0), 0.0, 1.0)
+	if want <= 0.0 and _exhaust.is_empty():
+		return
+	if _exhaust.is_empty():
+		var pts := model.exhaust_pos
+		if pts.is_empty():
+			pts = [Vector3(0.35, 0.3, model.half_ext.z)]
+		for p in pts:
+			var e := Fx.exhaust(30 if pts.size() == 1 else 22)
+			e.position = p
+			visual.add_child(e)
+			_exhaust.append(e)
+	for e in _exhaust:
+		e.emitting = want > 0.0
+		if want > 0.0:
+			e.amount_ratio = want
+
+
 func speed_kmh() -> float:
 	return absf(fwd_speed) * 3.6
 
@@ -578,6 +638,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 
 
 func _drivetrain(dt: float) -> void:
+	revving = false
 	if driver == null or wrecked or hold:
 		drive_force = 0.0
 		var parked := absf(fwd_speed) < 2.5
@@ -588,6 +649,27 @@ func _drivetrain(dt: float) -> void:
 		return
 	var thr := throttle
 	var brk := brake_in
+	# brake and throttle together at a standstill: the brakes hold the car while the engine
+	# revs up to the limiter (smoke from the exhaust); let go of the brake to launch
+	if engine_on and thr > 0.3 and brk > 0.3 and absf(fwd_speed) < 1.5:
+		revving = true
+		gear = 1
+		_rev_t = 0.0
+		var top := _idle + thr * (_redline * 0.97 - _idle)
+		rpm = move_toward(rpm, top, dt * _redline * (1.3 if rpm < top else 0.8))
+		if rpm > _redline * 0.95:
+			_limit_t -= dt
+			if _limit_t <= 0.0:
+				rpm -= _redline * 0.06
+				_limit_t = 0.08
+		drive_force = 0.0
+		brake_force = _brake_max
+		load_k = thr
+		_launch_t = 0.9
+		_launch_rpm = rpm
+		return
+	if _launch_t > 0.0:
+		_launch_t = _launch_t - dt if thr > 0.3 else 0.0
 	if gear > 0:
 		if brk > 0.2 and thr < 0.1 and fwd_speed < 0.7:
 			_rev_t += dt
@@ -610,6 +692,8 @@ func _drivetrain(dt: float) -> void:
 	var launch := 0.0
 	if gear == 1 or gear == -1:
 		launch = lerpf(_idle * 1.2 + eff_thr * _redline * 0.36, 0.0, clampf(absf(fwd_speed) / 6.0, 0.0, 1.0))
+	if _launch_t > 0.0 and gear == 1:
+		launch = maxf(launch, _launch_rpm * (0.55 + 0.4 * _launch_t / 0.9))
 	var target := maxf(maxf(wheel_rpm, launch), _idle) if engine_on else 0.0
 	if engine_on and absf(fwd_speed) < 0.5 and eff_brk > 0.1 and gear > 0:
 		target = _idle
@@ -938,6 +1022,7 @@ func _physics_process(dt: float) -> void:
 	if driver != null and sleeping:
 		sleeping = false
 	_update_doors(dt)   # also while parked and asleep, so a closing door never freezes half open
+	_update_engine_audio(dt)
 	if sleeping or freeze:
 		return
 	_update_wheels(dt)
@@ -955,6 +1040,7 @@ func _physics_process(dt: float) -> void:
 	_push_state(false)
 	_update_wipers(dt)
 	_update_spray()
+	_update_exhaust()
 	_update_headlight()
 	_rest_logic(dt)
 

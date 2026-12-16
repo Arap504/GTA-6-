@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Synthesises the weather sounds (rain loops, rain on a car roof, wind, thunder) into
-assets/audio/*.ogg. Everything is procedural: noise shaped in the frequency domain plus
+"""Synthesises the weather sounds (wind, thunder) into assets/audio/*.ogg. (The rain itself is
+a recording now, cut into a loop by tools/audio/rain_loop.py; the rain synthesis below is kept
+for reference but no longer run.) Everything is procedural: noise shaped in the frequency domain plus
 individually rendered drop impacts. Loops are built circularly (FFT filtering and wrapped
 impacts), so they repeat without a seam.
 
@@ -205,9 +206,6 @@ def thunder(name, seconds, crack_amp, seed):
 
 
 if __name__ == "__main__":
-    rain("rain_light", 6.0, 500, -27.0, -26.0, -40.0)
-    rain("rain_heavy", 6.0, 2600, -19.0, -20.0, -26.0)
-    roof("rain_roof", 5.0)
     wind("wind", 8.0)
     thunder("thunder_near", 9.0, 1.0, 11)
     thunder("thunder_mid", 9.0, 0.4, 23)

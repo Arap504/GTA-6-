@@ -91,6 +91,7 @@ static func build(s: Dictionary) -> VehicleMesh.Model:
 	m.hulls.append(hull)
 	m.head_pos.append(Vector3(0, 0.86, -0.83))
 	m.tail_pos.append(Vector3(0, 0.96, 0.73))
+	m.exhaust_pos.append(Vector3(0.17, 0.46, 0.66))
 	m.extra = {"fork_dir": fork_dir, "fork_len": fork_len, "head": head}
 	m.rim_col = Color(0.12, 0.12, 0.13)
 	m.seat_col = Color(0.08, 0.08, 0.08)

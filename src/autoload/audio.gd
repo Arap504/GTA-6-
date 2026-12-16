@@ -1,31 +1,30 @@
 extends Node
-## Audio front-end. Weather ambience: light and heavy rain loops, rain drumming on the roof
-## while in a car, wind, and thunder that arrives after the flash (sound travels 343 m/s).
-## Indoors, in tunnels and inside cars the weather is muffled through a low-pass on its bus.
-## (Other sound effects are routed through play_at / play_ui, which are wired up later.)
+## Audio front-end. Weather ambience: a recorded rain loop, wind, and thunder that arrives
+## after the flash (sound travels 343 m/s). Indoors, in tunnels and inside cars the weather is
+## muffled through a low-pass on its bus; in a car the rain drums on the roof (louder, duller).
+## Engines play through their own bus (EngineAudio). (Other sound effects are routed through
+## play_at / play_ui, which are wired up later.)
 
 const SFX_BUS := "SFX"
 const WEATHER_BUS := "Weather"
+const ENGINE_BUS := "Engine"
 const SPEED_OF_SOUND := 343.0
 
-var _rain_l: AudioStreamPlayer
-var _rain_h: AudioStreamPlayer
-var _roof: AudioStreamPlayer
+var _rain: AudioStreamPlayer
 var _wind: AudioStreamPlayer
 var _thunder: Array[AudioStreamPlayer] = []
 var _thunder_streams: Array[AudioStream] = []
 var _thunder_next := 0
 var _lp: AudioEffectLowPassFilter
 var _cutoff := 20000.0
+var engine_lp: AudioEffectLowPassFilter     # tone of the player's engine (EngineAudio)
 var _lin := {}            # player -> current linear volume
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_buses()
-	_rain_l = _loop("res://assets/audio/rain_light.ogg")
-	_rain_h = _loop("res://assets/audio/rain_heavy.ogg")
-	_roof = _loop("res://assets/audio/rain_roof.ogg")
+	_rain = _loop("res://assets/audio/rain.ogg")
 	_wind = _loop("res://assets/audio/wind.ogg")
 	for n in ["thunder_near", "thunder_mid", "thunder_far"]:
 		_thunder_streams.append(load("res://assets/audio/%s.ogg" % n))
@@ -53,6 +52,15 @@ func _setup_buses() -> void:
 		_lp.cutoff_hz = _cutoff
 		_lp.resonance = 0.5
 		AudioServer.add_bus_effect(w, _lp)
+	if AudioServer.get_bus_index(ENGINE_BUS) < 0:
+		AudioServer.add_bus()
+		var e := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(e, ENGINE_BUS)
+		AudioServer.set_bus_send(e, SFX_BUS)
+		engine_lp = AudioEffectLowPassFilter.new()
+		engine_lp.cutoff_hz = 4000.0
+		engine_lp.resonance = 0.6
+		AudioServer.add_bus_effect(e, engine_lp)
 
 
 func _apply_volumes() -> void:
@@ -75,16 +83,15 @@ func _loop(path: String) -> AudioStreamPlayer:
 ## Called every frame by WorldEnv. rain/wind 0..1; `muffle` 0 open air, 1 indoors.
 func weather(rain: float, wind: float, muffle: float, in_car: bool, dt: float) -> void:
 	var outside := 1.0 - muffle * 0.6
-	var heavy := smoothstep(0.35, 1.0, rain)
-	_fade(_rain_l, clampf(rain * 2.2, 0.0, 1.0) * (1.0 - heavy * 0.55) * 0.8 * outside * (0.55 if in_car else 1.0), dt)
-	_fade(_rain_h, heavy * 0.85 * outside * (0.5 if in_car else 1.0), dt)
-	_fade(_roof, clampf(rain * 1.6, 0.0, 1.0) * 0.9 if in_car else 0.0, dt)
+	# drizzle is a soft hiss, a downpour the full roar; in a car the drops drum on the roof
+	var level := pow(clampf(rain * 1.5, 0.0, 1.0), 0.8)
+	_fade(_rain, level * outside * (1.25 if in_car else 0.9), dt)
 	_fade(_wind, (0.12 + smoothstep(0.3, 1.0, wind) * 0.6) * (1.0 - muffle * 0.75) * (0.6 if in_car else 1.0), dt)
-	var want := 20000.0
+	var want := lerpf(5500.0, 20000.0, smoothstep(0.15, 0.7, rain))
 	if muffle > 0.0:
-		want = lerpf(20000.0, 700.0, muffle)
+		want = minf(want, lerpf(20000.0, 700.0, muffle))
 	if in_car:
-		want = minf(want, 1600.0)
+		want = minf(want, 1100.0)
 	_cutoff = lerpf(_cutoff, want, minf(1.0, dt * 4.0))
 	if _lp:
 		_lp.cutoff_hz = _cutoff

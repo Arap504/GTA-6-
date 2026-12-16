@@ -29,6 +29,7 @@ class Model:
 	var boxes: Array = []                 # [center, size]
 	var head_pos: Array[Vector3] = []
 	var tail_pos: Array[Vector3] = []
+	var exhaust_pos: Array[Vector3] = []  # exhaust outlets (smoke)
 	var livery_a := Vector4.ZERO
 	var livery_b := Vector4.ZERO
 	var ws_base := Vector4(0.0, 1.0, -0.8, 0.6)     # windshield frame + wipers (vehicle_dent.gdshaderinc)
@@ -1048,6 +1049,10 @@ class _Car:
 				var ey := ybL + 0.05
 				body.cylinder(Vector3(ex, ey, zf + L - 0.12), Vector3(ex, ey, zf + L + 0.03), 0.04 if not sporty else 0.05, SL.CHROME, 10, -1.0, false)
 				body.cylinder(Vector3(ex, ey, zf + L + 0.028), Vector3(ex, ey, zf + L - 0.05), 0.03, SL.UNDER, 10, -1.0, true, 0.2)
+				m.exhaust_pos.append(Vector3(ex, ey, zf + L + 0.06))
+		else:
+			# buses and trucks exhaust under the rear corner
+			m.exhaust_pos.append(Vector3(-wL * 0.7, ybL + 0.1, zf + L - 0.25))
 		# --- wipers
 		_wipers()
 		# --- spoilers

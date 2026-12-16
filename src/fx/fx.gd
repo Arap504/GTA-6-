@@ -92,6 +92,39 @@ static func smoke(amount := 12, dark := 0.4, size := 1.0) -> GPUParticles3D:
 	return p
 
 
+## Exhaust smoke (an engine revved hard at a standstill): grey puffs blown out backwards from
+## the tailpipe that swell, drift up and thin out. Emission follows amount_ratio.
+static func exhaust(amount := 30) -> GPUParticles3D:
+	if _smoke_draw == null:
+		_smoke_draw = _quad(false)
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = 2.0
+	p.local_coords = false
+	p.emitting = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-3, -1, -2), Vector3(6, 5, 9))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 0.12, 1)       # out of the pipe, backwards (vehicles face -z)
+	pm.spread = 14.0
+	pm.initial_velocity_min = 3.2
+	pm.initial_velocity_max = 5.5
+	pm.gravity = Vector3(0, 0.8, 0)
+	pm.damping_min = 2.0
+	pm.damping_max = 3.0
+	pm.scale_min = 0.45
+	pm.scale_max = 0.7
+	pm.scale_curve = _grow(0.35, 4.2)
+	pm.angle_min = 0.0
+	pm.angle_max = 360.0
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.03
+	pm.color_ramp = _ramp([Color(0.8, 0.8, 0.82, 0.0), Color(0.78, 0.79, 0.81, 0.62), Color(0.86, 0.87, 0.88, 0.25), Color(0.9, 0.9, 0.91, 0.0)], [0.0, 0.06, 0.5, 1.0])
+	p.process_material = pm
+	p.draw_pass_1 = _smoke_draw
+	return p
+
+
 ## Spray thrown up behind the tyres on a wet road: short-lived mist that hangs in the air and is
 ## left behind by the car. `half_w` spans the emitting width (both rear wheels). Unshaded: the
 ## owner tints it with the rain light (ParticleProcessMaterial.color), like the rain itself.

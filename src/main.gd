@@ -117,6 +117,13 @@ func _ready() -> void:
 		elif a.begins_with("at="):
 			var v := a.substr(3).split(",")   # tests: spawn at x,z[,yaw degrees]
 			_test_at = Vector3(float(v[0]), float(v[2]) if v.size() > 2 else 0.0, float(v[1]))
+	if _args_has("rec"):
+		# tests: record what the game plays (the dummy audio driver still mixes) to audio.wav
+		var rec := AudioEffectRecord.new()
+		rec.format = AudioStreamWAV.FORMAT_16_BITS
+		AudioServer.add_bus_effect(0, rec)
+		rec.set_recording_active(true)
+		set_meta("rec", rec)
 	Mats.init()
 	cam = CamRig.new()
 	add_child(cam)
@@ -836,6 +843,16 @@ func _auto_traffic(dt: float) -> void:
 		get_tree().quit()
 
 
+func _exit_tree() -> void:
+	if has_meta("rec"):
+		var r: AudioEffectRecord = get_meta("rec")
+		r.set_recording_active(false)
+		if r.get_recording():
+			DirAccess.make_dir_recursive_absolute(_out_dir)
+			r.get_recording().save_to_wav(_out_dir + "/audio.wav")
+			printerr("saved ", _out_dir, "/audio.wav")
+
+
 func _args_has(a: String) -> bool:
 	return OS.get_cmdline_user_args().has(a)
 
@@ -932,11 +949,17 @@ func _auto_drive(dt: float) -> void:
 	Controls.touch_steer = 0.0
 	if player.vehicle == null and _once("enter", 1.0):
 		_tap("enter")
+	var rev_test := _args_has("rev")
+	var rev := rev_test and t > 2.2 and t < 6.0
+	if rev:
+		# brake and throttle together: rev against the brakes (blip off once), then launch
+		Controls.touch_throttle = 1.0 if t < 4.6 or t > 5.0 else 0.4
+		Controls.touch_brake = 1.0
 	if v and not _ev.has("lane"):
 		# lane target: 3 m to the left of where the car was parked, same heading
 		var f0 := -v.global_basis.z
 		_ev["lane"] = [v.global_position + Vector3(f0.z, 0, -f0.x) * 3.0, Vector3(f0.x, 0, f0.z).normalized()]
-	if v and _ev.has("lane") and t > 3.6 and t < 10.0:
+	if v and _ev.has("lane") and t > 3.6 and t < 10.0 and not rev:
 		var lane: Array = _ev["lane"]
 		var lp: Vector3 = lane[0]
 		var ld: Vector3 = lane[1]
@@ -962,10 +985,12 @@ func _auto_drive(dt: float) -> void:
 	if _test_log_t <= 0.0:
 		_test_log_t = 0.5
 		if v:
-			printerr("t %.1f veh %s pos %s speed %.1f km/h gear %d rpm %.0f hp %.0f steer %.2f skid %.2f ground %s" % [t, v.vid, v.global_position, v.speed_kmh(), v.gear, v.rpm, v.health, v.steer_angle, v.skid, not v.airborne])
+			printerr("t %.1f veh %s pos %s speed %.1f km/h gear %d rpm %.0f hp %.0f steer %.2f skid %.2f ground %s rev %s eng %s" % [t, v.vid, v.global_position, v.speed_kmh(), v.gear, v.rpm, v.health, v.steer_angle, v.skid, not v.airborne, v.revving, v._engine_audio.describe() if v._engine_audio else "-"])
 		else:
 			printerr("t %.1f on foot pos %s state %d" % [t, player.global_position, player.state])
 	var marks := [2.2, 3.4, 5.5, 7.5, 9.0, 11.5, 14.0, 16.5, 18.2, 19.5]
+	if rev_test:
+		marks = [2.2, 4.2, 5.4, 6.4, 7.5, 9.0, 11.5, 14.0, 16.5, 18.2]
 	if _auto_shots < marks.size() and t >= marks[_auto_shots]:
 		DirAccess.make_dir_recursive_absolute(_out_dir)
 		var path := "%s/drive_%02d.png" % [_out_dir, _auto_shots]

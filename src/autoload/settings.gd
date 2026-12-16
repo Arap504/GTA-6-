@@ -38,7 +38,7 @@ var controls_layout := {}       # action -> {"pos": Vector2 normalized centre, "
 var first_run := true
 var language := ""             # "en" / "tr"; empty: the device's language
 var weather_mode := 0           # 0 = dynamic weather, else a fixed WorldEnv.Weather + 1
-var lens_drops := true          # raindrops on the camera in third person
+var lens_drops := false         # raindrops on the camera in third person (off unless asked for)
 var device_name := ""
 
 var _dyn_scale := 0.72
@@ -158,7 +158,7 @@ func save_settings() -> void:
 	c.set_value("gfx", "scale", render_scale)
 	c.set_value("gfx", "dynamic", dynamic_res)
 	c.set_value("gfx", "show_fps", show_fps)
-	c.set_value("gfx", "lens_drops", lens_drops)
+	c.set_value("gfx", "camera_drops", lens_drops)
 	c.set_value("audio", "master", master_vol)
 	c.set_value("audio", "music", music_vol)
 	c.set_value("audio", "sfx", sfx_vol)
@@ -188,7 +188,7 @@ func load_settings() -> bool:
 	render_scale = c.get_value("gfx", "scale", 0.6)
 	dynamic_res = c.get_value("gfx", "dynamic", true)
 	show_fps = c.get_value("gfx", "show_fps", false)
-	lens_drops = c.get_value("gfx", "lens_drops", true)
+	lens_drops = c.get_value("gfx", "camera_drops", false)
 	master_vol = c.get_value("audio", "master", 1.0)
 	music_vol = c.get_value("audio", "music", 0.65)
 	sfx_vol = c.get_value("audio", "sfx", 0.9)
