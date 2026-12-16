@@ -204,9 +204,55 @@ func _process(dt: float) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	_tick(dt)
+	_pass_by(dt)
 	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
 	perf_ms = lerpf(perf_ms, ms, 0.05)
 	perf_max = maxf(perf_max * 0.995, ms)
+
+
+## Cars driving past the listener: the recorded pass-by is started so that its loudest moment
+## (2.5 s into the clip) lands when the car is closest.
+var _pass_t := 0.0
+var _pass_last := Vector3.ZERO
+var _pass_cd := {}
+
+func _pass_by(dt: float) -> void:
+	_pass_t -= dt
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var lp := cam.global_position
+	var lv := (lp - _pass_last) / maxf(dt, 0.001)
+	_pass_last = lp
+	if _pass_t > 0.0:
+		return
+	_pass_t = 0.2
+	if Audio.playing_count("pass") >= 2:
+		return
+	var now := Time.get_ticks_msec() * 0.001
+	for A in agents:
+		if A.dead or A.veh != null or A.root == null or A.v < 8.0:
+			continue
+		var rel := A.pos - lp
+		if rel.length_squared() > 90.0 * 90.0:
+			continue
+		var rv := A.fwd * A.v - lv
+		rv.y = 0.0
+		var v2 := rv.length_squared()
+		if v2 < 49.0:
+			continue
+		var tc := -Vector2(rel.x, rel.z).dot(Vector2(rv.x, rv.z)) / v2
+		if tc < 2.0 or tc > 2.7:
+			continue
+		var closest := (Vector2(rel.x, rel.z) + Vector2(rv.x, rv.z) * tc).length()
+		if closest > 22.0 or now < float(_pass_cd.get(A, 0.0)):
+			continue
+		_pass_cd[A] = now + 8.0
+		var vol := clampf(sqrt(v2) / 22.0, 0.45, 1.0) * clampf(1.4 - closest / 22.0, 0.4, 1.0)
+		if Audio.play_on("pass", A.root, vol):
+			break
+	if _pass_cd.size() > 64:
+		_pass_cd.clear()
 
 
 func count(mode: int) -> int:

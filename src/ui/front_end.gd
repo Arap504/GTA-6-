@@ -68,6 +68,12 @@ var _tip_i := 0
 var _tip_t := 0.0
 var _shown := 0.0
 var _intro_t := 0.0
+var _leak: ShaderMaterial
+var _pending := 0          # 1 = title, 2 = game: waiting for the loading screen's minimum time
+const INTRO_FLARE := 4.0   # light leaks build up, then the flare opens onto the logo
+const INTRO_END := 9.8
+const MIN_BOOT_LOAD := 14.0
+const MIN_GAME_LOAD := 7.0
 var _intro_done := false
 var _title_ready := false
 var _menu_spot := 0
@@ -103,6 +109,7 @@ func _ready() -> void:
 	_set_card(_card)
 	_set_tip()
 	_show(View.INTRO)
+	Audio.music_play(0.3)
 
 
 # ================================================================== building
@@ -118,6 +125,11 @@ func _build_intro() -> void:
 	var bg := ColorRect.new()
 	bg.color = Color(0, 0, 0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_leak = ShaderMaterial.new()
+	_leak.shader = load("res://src/shaders/light_leak.gdshader")
+	_leak.set_shader_parameter("flare_t", INTRO_FLARE)
+	bg.material = _leak
 	_intro.add_child(bg)
 	var em := _Emblem.new()
 	em.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -435,6 +447,9 @@ func show_title() -> void:
 	_title_ready = true
 	if view == View.INTRO and not _intro_done:
 		return
+	if view == View.LOADING and _shown < MIN_BOOT_LOAD and _shot_dir == "":
+		_pending = 1
+		return
 	_fade(func() -> void:
 		_show(View.TITLE)
 		_press.visible = true
@@ -447,6 +462,10 @@ func hide_all() -> void:
 	if _shot_dir != "":
 		get_tree().quit()
 		return
+	if view == View.LOADING and _shown < MIN_GAME_LOAD:
+		_pending = 2
+		return
+	Audio.music_stop(2.5)
 	_fade(func() -> void:
 		_show(View.NONE)
 		if _stage != null:
@@ -509,7 +528,7 @@ func _test_shots() -> void:
 	# screenshots through the intro, the loading cards and the title screen, then quit
 	if _t < _shot_next:
 		return
-	_shot_next = _t + (2.2 if view == View.LOADING else 3.0)
+	_shot_next = _t + (2.2 if view == View.LOADING else (0.9 if view == View.INTRO else 3.0))
 	DirAccess.make_dir_recursive_absolute(_shot_dir)
 	get_viewport().get_texture().get_image().save_png("%s/front_%02d.png" % [_shot_dir, _shot_n])
 	_shot_n += 1
@@ -534,11 +553,20 @@ func _process(dt: float) -> void:
 	match view:
 		View.INTRO:
 			_intro_t += dt
-			(_intro.get_child(1) as _Emblem).t = _intro_t
+			_leak.set_shader_parameter("t", _intro_t)
+			(_intro.get_child(1) as _Emblem).t = _intro_t - INTRO_FLARE + 0.15
 			_intro.get_child(1).queue_redraw()
-			if _intro_t > 5.6:
+			if _intro_t > INTRO_END:
 				_end_intro()
 		View.LOADING:
+			if _pending != 0 and _shown >= (MIN_BOOT_LOAD if _pending == 1 else MIN_GAME_LOAD) and not _busy:
+				var what := _pending
+				_pending = 0
+				if what == 1:
+					show_title()
+				else:
+					hide_all()
+				return
 			_card_t += dt
 			var life := 9.0
 			var nxt := (_card + 1) % CARDS.size()
@@ -582,13 +610,9 @@ func _end_intro() -> void:
 		return
 	_intro_done = true
 	_fade(func() -> void:
-		if _title_ready:
-			_show(View.TITLE)
-			_press.visible = true
-			_menu_spot = randi() % MENU_SPOTS.size()
-			_apply_menu_spot()
-		else:
-			_show(View.LOADING), 0.4)
+		_show(View.LOADING)
+		if _title_ready and _shot_dir == "":
+			_pending = 1, 0.4)
 
 
 func _input(ev: InputEvent) -> void:
@@ -703,11 +727,15 @@ class _Emblem extends Control:
 	var logo: Texture2D = load("res://assets/branding/studio_logo.png")
 
 	func _draw() -> void:
-		var a := clampf(t / 0.8, 0.0, 1.0) * clampf((5.4 - t) / 0.5, 0.0, 1.0)
+		if t < 0.0:
+			var hint0 := clampf((t + 2.6) / 0.5, 0.0, 1.0) * 0.35
+			draw_string(UiTheme.font_body, Vector2(size.x - 200, size.y - 28), tr("Tap to skip"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, hint0))
+			return
+		var a := clampf(t / 0.8, 0.0, 1.0) * clampf((5.6 - t) / 0.6, 0.0, 1.0)
 		if a > 0.0 and logo != null:
 			var ts := logo.get_size()
 			var h := minf(size.y * 0.62, size.x * 0.5 * ts.y / ts.x)
-			h *= 0.94 + 0.06 * ease(clampf(t / 5.4, 0.0, 1.0), 0.6)
+			h *= 1.0 + 0.1 * (1.0 - ease(clampf(t / 1.2, 0.0, 1.0), 0.25)) + 0.04 * ease(clampf(t / 5.6, 0.0, 1.0), 0.6)
 			var w := h * ts.x / ts.y
 			var r := Rect2(size.x * 0.5 - w * 0.5, size.y * 0.44 - h * 0.5, w, h)
 			draw_texture_rect(logo, r, false, Color(1, 1, 1, a))
@@ -721,5 +749,5 @@ class _Emblem extends Control:
 				draw_string(f3, Vector2(size.x * 0.5 - tw * 0.5, y), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color(1.0, 0.85, 0.6, b))
 				var lw := 140.0 * ease(clampf((t - 2.2) / 1.2, 0.0, 1.0), 0.3)
 				draw_line(Vector2(size.x * 0.5 - lw, y + 16), Vector2(size.x * 0.5 + lw, y + 16), Color(1.0, 0.6, 0.2, b), 2.0)
-		var hint := clampf((t - 1.0) / 0.5, 0.0, 1.0) * 0.35
+		var hint := 0.35
 		draw_string(UiTheme.font_body, Vector2(size.x - 200, size.y - 28), tr("Tap to skip"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, hint))
