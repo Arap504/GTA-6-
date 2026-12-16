@@ -19,6 +19,7 @@ const PRESET_COUNT := [20, 30, 40, 52]
 const PRESET_RADIUS := [60.0, 70.0, 85.0, 100.0]
 const L_PED := 4
 const BODIES := 8
+const DODGE_SHARE := 0.3
 const STRIDE := 20
 const SIDEWALK_Y := CityData.BASE_H + CityData.CURB
 const ROAD_Y := CityData.BASE_H
@@ -50,6 +51,7 @@ class Ped:
 	var loco := 1                # walking clip of this person
 	var pitch := 0.0
 	var drop := 0.0
+	var alert := randf()         # below DODGE_SHARE: notices a speeding car and jumps aside
 	# route on the walk network: link wa -> wb
 	var wa := -1
 	var wb := -1
@@ -1190,20 +1192,20 @@ func _threat_check(P: Ped) -> void:
 		var hz: float = T[4]
 		var lx := rel.dot(right)
 		var lz := rel.dot(fwd)
-		if absf(lx) < hx + 0.3 and absf(lz) < hz + 0.3 and rel.y > -1.0 and rel.y < 2.2:
+		if absf(lx) < hx + 0.45 and absf(lz) < hz + 0.45 and rel.y > -1.0 and rel.y < 2.2:
 			if sp > 1.6:
 				_hit(P, T, sp)
 			elif MOVING[P.st] == 1:
 				# pushed slowly: step out of the box
 				P.vel += right * signf(lx) * 1.5
 			return
-		if sp < 2.5 or P.st == St.DODGE or P.st == St.COWER:
+		if sp < 2.5 or P.st == St.DODGE or P.st == St.COWER or P.alert > DODGE_SHARE:
 			continue
 		var vd := vel / sp
 		var along := rel.x * vd.x + rel.z * vd.z
 		var side := Vector3(-vd.z, 0, vd.x)
 		var lat := rel.x * side.x + rel.z * side.z
-		if along > 0.0 and along < sp * 1.3 + hz and absf(lat) < hx + 1.0:
+		if along > 0.0 and along < sp * 0.7 + hz and absf(lat) < hx + 1.0:
 			var dir := side * (1.0 if lat >= 0.0 else -1.0)
 			if absf(lat) < 0.3:
 				dir = side * (1.0 if _rng.randf() < 0.5 else -1.0)
@@ -1214,7 +1216,7 @@ func _threat_check(P: Ped) -> void:
 			P.st = St.DODGE
 			P.timer = 0.6
 			P.danger = tp
-			P.vel = dir * 4.4
+			P.vel = dir * 3.6
 			_set_clip(P, Crowd.C.RUN, 0.1)
 			return
 
@@ -1228,7 +1230,11 @@ func _hit(P: Ped, T: Array, sp: float) -> void:
 		P.partner.partner = null
 		P.partner = null
 	var side := right * signf((P.pos - tp).dot(right))
-	P.vel = vel * 0.8 + side * (1.0 + sp * 0.08) + Vector3.UP * (1.6 + sp * 0.16)
+	# thrown along the car's path (over the bonnet when fast), body facing the car so it falls
+	# backwards; the tumble and bounces happen in _integrate
+	P.vel = vel * 0.85 + side * (0.6 + sp * 0.06) + Vector3.UP * (1.0 + sp * 0.22)
+	if sp > 0.5:
+		P.yaw = atan2(vel.x, vel.z)
 	P.st = St.AIR
 	P.hurt = sp > 9.0
 	P.danger = tp
@@ -1304,13 +1310,23 @@ func _integrate(P: Ped, dt: float) -> void:
 	if P.st == St.AIR:
 		P.vel.y -= 9.8 * dt
 		P.pos += P.vel * dt
-		P.pitch = minf(P.pitch + dt * 4.5, LYING)
+		var hv0 := Vector2(P.vel.x, P.vel.z).length()
+		P.pitch = minf(P.pitch + dt * (3.0 + hv0 * 0.35), LYING)
 		P.drop = 0.84 * P.hs * P.pitch / LYING
 		if P.pos.y <= P.gy and P.vel.y < 0.0:
 			P.pos.y = P.gy
+			var hv := Vector2(P.vel.x, P.vel.z).length()
+			if hv > 3.0:
+				# hits the ground and bounces / rolls on
+				P.vel.x *= 0.55
+				P.vel.z *= 0.55
+				P.vel.y = minf(hv * 0.16, 2.2)
+				P.pitch = LYING
+				_anim(P, dt)
+				return
 			P.vel.y = 0.0
 			P.vel *= 0.45
-			if Vector2(P.vel.x, P.vel.z).length() < 1.2 or P.pitch >= LYING:
+			if hv < 1.6 or P.pitch >= LYING:
 				P.st = St.DOWN
 				P.vel = Vector3.ZERO
 				P.pitch = 0.0

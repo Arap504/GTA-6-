@@ -255,8 +255,11 @@ static func _led(pm: MeshBuilder, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vec
 static func _billboards(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, sc: float, y_tier0: float, y_top: float) -> void:
 	if bd.kind == K.HOUSE or bd.kind == K.VILLA or bd.h < 9.0:
 		return
-	var pick := bd.seed % 7
-	if bd.neon < 0 and pick != 0:
+	# only a few landmarks carry one: some LED buildings and a rare tall tower
+	if bd.neon >= 0:
+		if absi(bd.seed) % 4 != 0:
+			return
+	elif bd.h < 30.0 or absi(bd.seed) % 19 != 0:
 		return
 	var d3 := bd.door_dir
 	d3.y = 0.0
@@ -272,7 +275,7 @@ static func _billboards(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, s
 	var ab := o.g("ads")
 	var y0 := bd.base_y
 	var wall := bd.h >= 18.0 and (bd.seed / 7) % 2 == 0
-	var roof := not wall or bd.h < 70.0
+	var roof := not wall
 	if wall:
 		var fw := absf(right.dot(ax)) * bd.sx + absf(right.dot(az)) * bd.sz
 		var bw := clampf(fw * 0.6, 7.0, 18.0)

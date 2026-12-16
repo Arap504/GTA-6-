@@ -685,6 +685,8 @@ const STRINGS := {
 	"NEW GAME": "YENİ OYUN",
 	"SETTINGS": "AYARLAR",
 	"CREDITS": "YAPIMCILAR",
+	"STORY MODE": "HİKÂYE MODU",
+	"Coming soon": "Yakında",
 	"QUIT": "ÇIKIŞ",
 	"Day %d  ·  %s  ·  %s": "Gün %d  ·  %s  ·  %s",
 	"Start your life in Solmare Bay": "Solmare Bay'de yeni hayatına başla",

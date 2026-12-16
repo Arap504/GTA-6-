@@ -328,6 +328,10 @@ func _fill_menu() -> void:
 		_menu_box.add_child(_menu_button("NEW GAME", "", "plus", func() -> void: _ask_new()))
 	else:
 		_menu_box.add_child(_menu_button("NEW GAME", "Start your life in Solmare Bay", "play", func() -> void: _start(true), true))
+	var story := _menu_button("STORY MODE", "Coming soon", "clapperboard", func() -> void:
+		Audio.play_ui("click"))
+	story.modulate = Color(1, 1, 1, 0.55)
+	_menu_box.add_child(story)
 	_menu_box.add_child(_menu_button("SETTINGS", "", "settings", _open_settings))
 	_menu_box.add_child(_menu_button("CREDITS", "", "users", _open_credits))
 	if OS.get_name() != "Web":
