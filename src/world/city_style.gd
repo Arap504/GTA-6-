@@ -37,12 +37,12 @@ enum S { CAFE_SOLE, MARKET, PHARMACY, BANK, HOTEL, POLICE, HOSPITAL, FIRE, FUEL,
 	BAKERY, MARINA_CAFE, KESSLER, AIRPORT, TERMINAL, HARBOR, FLOWERS, OPEN247, PARKING }
 
 # Districts
-enum D { DOWNTOWN, MIDTOWN, HARBOR, BEACH, WESTBROOK, NORTHSIDE, PALM_MESA, NORTHWOOD, AIRPORT, OCEAN }
+enum D { DOWNTOWN, MIDTOWN, HARBOR, BEACH, WESTBROOK, NORTHSIDE, PALM_MESA, NORTHWOOD, AIRPORT, OCEAN, KEYS }
 const DISTRICT_NAMES := ["Crown Point", "Mercado", "Iron Harbor", "Marisol Beach", "Westbrook",
-	"Northside", "Palm Mesa", "Northwood", "Solmare Intl Airport", "Pacific Ocean"]
+	"Northside", "Palm Mesa", "Northwood", "Solmare Intl Airport", "Pacific Ocean", "Cypress Keys"]
 const DISTRICT_COLORS := [Color(0.33, 0.45, 0.62), Color(0.55, 0.42, 0.62), Color(0.45, 0.45, 0.42),
 	Color(0.85, 0.72, 0.45), Color(0.45, 0.6, 0.42), Color(0.52, 0.55, 0.6), Color(0.62, 0.55, 0.4),
-	Color(0.3, 0.5, 0.3), Color(0.5, 0.52, 0.56), Color(0.1, 0.25, 0.4)]
+	Color(0.3, 0.5, 0.3), Color(0.5, 0.52, 0.56), Color(0.1, 0.25, 0.4), Color(0.36, 0.48, 0.3)]
 
 # Road classes: lanes per direction, lane width, median width, sidewalk width, speed limit (m/s)
 enum RC { LOCAL, AVENUE, BOULEVARD, HIGHWAY, HILL, SERVICE, TUNNEL, BRIDGE }

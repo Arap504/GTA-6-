@@ -305,12 +305,16 @@ static func scatter(o: ChunkBuilder.Out, cb: ChunkBuilder, mask: PackedByteArray
 				D.AIRPORT:
 					dens = 0.04
 					t = T.BUSH
+				D.KEYS:
+					# cypress swamp and mangrove thickets, palms by the shore
+					dens = 0.55 if h < 2.4 else 0.3
+					t = T.CYPRESS if r2 < 0.5 else (T.BUSH if r2 < 0.8 else (T.PALM if r2 < 0.9 else T.BROAD))
 				D.OCEAN:
 					dens = 0.0
 				_:
 					dens = 0.22
 					t = T.BROAD if r2 < 0.6 else (T.PINE if r2 < 0.75 else T.BUSH)
-			if h < 2.2 and t != T.PALM:
+			if h < 2.2 and t != T.PALM and dist != D.KEYS:
 				dens *= 0.3
 			if r1 > dens * o.density:
 				continue

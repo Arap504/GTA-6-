@@ -14,7 +14,8 @@ uniform vec4 forest : source_color = vec4(0.11, 0.19, 0.13, 1.0);
 uniform vec4 rock : source_color = vec4(0.24, 0.23, 0.22, 1.0);
 uniform vec4 grass : source_color = vec4(0.12, 0.165, 0.125, 1.0);
 uniform vec4 urban_rect = vec4(0.0);   // x0, z0, x1, z1 in UV: flat city ground
-uniform float beach_v = 2.0;           // UV.y south of which the low ground is beach sand
+uniform float beach_v = 2.0;
+uniform float beach_v2 = 2.0;          // ... and north of which (the keys beyond) it is not           // UV.y south of which the low ground is beach sand
 uniform float beach_u = 2.0;           // ...west of this UV.x (the mainland shore, not the airport)
 
 float H(vec2 t) {
@@ -47,7 +48,7 @@ void fragment() {
 		col = mix(urban ? land.rgb : grass.rgb, forest.rgb, veg);
 		col = mix(col, rock.rgb, smoothstep(0.55, 1.0, slope) * 0.7);
 		// beaches: low ground right at the water, the whole strip on the south shore
-		float sand_h = (UV.y > beach_v && UV.x < beach_u) ? 3.45 : 2.4;
+		float sand_h = (UV.y > beach_v && UV.y < beach_v2 && UV.x < beach_u) ? 3.45 : 2.4;
 		col = mix(sand.rgb, col, smoothstep(sand_h - 0.9, sand_h, h));
 		col *= 0.72 + 0.5 * clamp(shade, 0.0, 1.0);
 		// faint contours every 10 m on the hills

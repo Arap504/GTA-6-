@@ -107,6 +107,7 @@ func build(p_city: CityData) -> void:
 	var u1 := to_px(Vector3(city.urban_x1, 0, city.urban_z1)) / SIZE
 	mat.set_shader_parameter("urban_rect", Vector4(u0.x, u0.y, u1.x, u1.y))
 	mat.set_shader_parameter("beach_v", (city.urban_z1 + 8.0 + WORLD * 0.5) / WORLD)
+	mat.set_shader_parameter("beach_v2", (980.0 + WORLD * 0.5) / WORLD)
 	mat.set_shader_parameter("beach_u", (CityData.QUAY_X + WORLD * 0.5) / WORLD)
 	base.material = mat
 	vp.add_child(base)

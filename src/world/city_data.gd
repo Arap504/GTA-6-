@@ -24,8 +24,10 @@ const BRIDGE_TOP := 14.0
 const TUNNEL_X := 296.0
 const TUNNEL_Z_S := -1072.0
 const TUNNEL_Z_N := -1264.0
-const GEN_VERSION := 9
+const GEN_VERSION := 10
 const PORTAL_H := 12.0
+const KEYS_X := -880.0           # Keys Causeway: from the beach boulevard south to Cypress Keys
+const KEYS_Z := 1120.0           # where the causeway lands on the keys
 
 const RC := CityStyle.RC
 const K := CityStyle.K
@@ -171,6 +173,8 @@ static func chunk_origin(c: Vector2i) -> Vector2:
 func district_at(x: float, z: float) -> int:
 	if x > 1400.0 and z > 450.0 and z < 1450.0:
 		return D.AIRPORT
+	if z > 930.0 and x < -150.0 and _poly_sdf(x, z, _KEYS) > -60.0:
+		return D.KEYS
 	if land_sdf(x, z) < 0.0:
 		return D.OCEAN
 	if z > 640.0:
@@ -228,12 +232,17 @@ func surface_y(x: float, z: float) -> float:
 func land_sdf(x: float, z: float) -> float:
 	var d := _poly_sdf(x, z, _MAINLAND)
 	d = maxf(d, _poly_sdf(x, z, _ISLAND))
+	d = maxf(d, _poly_sdf(x, z, _KEYS))
 	d = maxf(d, 45.0 - Vector2(x + 1640.0, z + 1960.0).length())  # lighthouse islet (north-west)
 	return d
 
 const _MAINLAND := [Vector2(-1760, -1890), Vector2(1310, -1890), Vector2(1310, -790), Vector2(QUAY_X, -760),
 	Vector2(QUAY_X, 640), Vector2(1225, 770), Vector2(1150, 868), Vector2(400, 858), Vector2(-500, 872),
 	Vector2(-1300, 866), Vector2(-1620, 810), Vector2(-1770, 640), Vector2(-1790, -600)]
+# Cypress Keys: low wetland island south-west of Marisol Beach (mangroves, cypress swamp, lagoons)
+const _KEYS := [Vector2(-1660, 1110), Vector2(-1260, 1040), Vector2(-900, 1035), Vector2(-560, 1080),
+	Vector2(-300, 1200), Vector2(-280, 1460), Vector2(-520, 1720), Vector2(-960, 1850), Vector2(-1380, 1800),
+	Vector2(-1700, 1580), Vector2(-1790, 1320)]
 const _ISLAND := [Vector2(1500, 520), Vector2(1990, 520), Vector2(2010, 1350), Vector2(1510, 1370), Vector2(1475, 900)]
 
 static func _poly_sdf(x: float, z: float, poly: Array) -> float:
@@ -402,6 +411,12 @@ func _gen_heightmap_base() -> void:
 				else:
 					if quay:
 						h = BASE_H
+					elif z > 930.0 and x < -150.0:
+						# the keys: low, flat swamp ground broken by lagoons and channels
+						h = lerpf(0.3, 1.7, smoothstep(0.0, 70.0, d))
+						var wet := noise2.get_noise_2d(x * 0.6, z * 0.6) + noise.get_noise_2d(x * 2.0, z * 2.0) * 0.3
+						if d > 45.0 and wet < -0.22:
+							h = lerpf(h, -1.2, smoothstep(-0.22, -0.34, wet))
 					else:
 						h = lerpf(0.25, BASE_H, smoothstep(0.0, 130.0, d))
 					h += _hills(x, z) * smoothstep(0.0, 90.0, d)
@@ -565,6 +580,8 @@ func _gen_special_roads() -> void:
 	add_edge(w0, w1, RC.HILL, mesa, "Palm Mesa Drive")
 	_stamp_corridor(mesa, 5.0, 12.0)
 
+	_gen_keys_roads()
+
 	# --- Bridge to the airport island ---
 	var nb := _grid_node_near(Vector2(BRIDGE_X0, BRIDGE_Z))
 	var bpts := PackedVector3Array()
@@ -597,6 +614,102 @@ func _gen_special_roads() -> void:
 				hm[j * HM_N + i] = lerpf(0.3, BASE_H, smoothstep(0.0, 40.0, d))
 	for e in [edge_a.size() - 4, edge_a.size() - 3, edge_a.size() - 2, edge_a.size() - 1]:
 		_stamp_corridor(edge_pts[e], CityStyle.road_half_width(RC.SERVICE) + 1.0, 6.0)
+
+## Cypress Keys: the causeway across the channel from the beach boulevard and a loop road
+## round the island through the swamp, with a fishing village at the causeway's end.
+func _gen_keys_roads() -> void:
+	var nb := _grid_node_near(Vector2(KEYS_X, GRID_Z1))
+	var x0 := node_pos[nb].x
+	var cpts := PackedVector3Array()
+	var z := node_pos[nb].z
+	while z < KEYS_Z - 0.1:
+		cpts.append(Vector3(x0, BASE_H, z))
+		z += 10.0
+	cpts.append(Vector3(x0, BASE_H, KEYS_Z))
+	var n_keys := add_node(cpts[cpts.size() - 1], false)
+	add_edge(nb, n_keys, RC.HILL, cpts, "Keys Causeway")
+	_stamp_corridor(cpts, 7.0, 16.0)
+	# loop round the island: west through the cypress swamp, back east along the south shore
+	var ctrl := [Vector2(x0, KEYS_Z), Vector2(x0 - 60.0, KEYS_Z + 40.0), Vector2(-1180, 1170), Vector2(-1450, 1230),
+		Vector2(-1560, 1400), Vector2(-1440, 1600), Vector2(-1180, 1700), Vector2(-900, 1720), Vector2(-640, 1620),
+		Vector2(-470, 1450), Vector2(-480, 1260), Vector2(-640, 1160), Vector2(x0 + 70.0, KEYS_Z + 30.0), Vector2(x0, KEYS_Z)]
+	var path := _spline(ctrl, 8.0)
+	var loop := PackedVector3Array()
+	for p in path:
+		loop.append(Vector3(p.x, maxf(height_at(p.x, p.y), 0.0) + 1.1, p.y))
+	# a gentle, raised road bed (it crosses the lagoons on fill)
+	for _pass in 4:
+		for k in range(1, loop.size() - 1):
+			loop[k].y = (loop[k - 1].y + loop[k].y * 2.0 + loop[k + 1].y) * 0.25
+	loop[0].y = BASE_H
+	loop[loop.size() - 1].y = BASE_H
+	for k in range(1, loop.size() - 1):
+		var dd := minf(Vector2(loop[k].x - x0, loop[k].z - KEYS_Z).length(), 1e9)
+		loop[k].y = lerpf(BASE_H, maxf(loop[k].y, 1.9), smoothstep(10.0, 60.0, dd))
+	var mid := loop.size() / 2
+	var n_mid := add_node(loop[mid], false)
+	add_edge(n_keys, n_mid, RC.HILL, loop.slice(0, mid + 1), "Cypress Loop")
+	add_edge(n_mid, n_keys, RC.HILL, loop.slice(mid), "Mangrove Road")
+	_stamp_corridor(loop, 5.0, 12.0)
+	_stamp_pad(Vector2(x0, KEYS_Z + 10.0), 34.0, BASE_H - 0.05)
+
+
+## Fishing village of Cypress Keys: stilt houses, a diner and a bait shop round the causeway's end,
+## a few cabins along the loop road.
+func _gen_keys_village() -> void:
+	var x0 := _grid_node_near(Vector2(KEYS_X, GRID_Z1))
+	var cx := node_pos[x0].x
+	var lots := [[Vector2(cx - 26.0, KEYS_Z - 6.0), Vector2(1, 0), K.RESTAURANT, "Gator Shack Diner", 18.0, 12.0],
+		[Vector2(cx + 26.0, KEYS_Z - 4.0), Vector2(-1, 0), K.SHOP, "Keys Bait & Tackle", 12.0, 10.0],
+		[Vector2(cx + 24.0, KEYS_Z + 26.0), Vector2(-1, 0), K.HOUSE, "Stilt House", 11.0, 9.0],
+		[Vector2(cx - 24.0, KEYS_Z + 28.0), Vector2(1, 0), K.HOUSE, "Stilt House", 10.0, 9.0]]
+	for l: Array in lots:
+		var c: Vector2 = l[0]
+		var face: Vector2 = l[1]
+		var bd := _new_building(c.x, c.y, l[4], l[5], face, l[2], null)
+		bd.district = D.KEYS
+		bd.yaw = atan2(-face.x, -face.y)
+		bd.base_y = BASE_H + 0.1
+		bd.style = F.VILLA_SHUTTERS
+		bd.floors = 1
+		bd.h = 4.6
+		bd.roof = 2
+		bd.name = l[3]
+		bd.door = Vector3(c.x + face.x * float(l[4]) * 0.5, bd.base_y, c.y + face.y * float(l[5]) * 0.5)
+	# cabins along the loop road
+	for e in edge_pts.size():
+		if edge_name[e] != "Cypress Loop" and edge_name[e] != "Mangrove Road":
+			continue
+		var pts := edge_pts[e]
+		var acc := 0.0
+		var next_at := 160.0
+		for k in range(1, pts.size() - 1):
+			acc += Vector2(pts[k].x, pts[k].z).distance_to(Vector2(pts[k - 1].x, pts[k - 1].z))
+			if acc < next_at:
+				continue
+			next_at = acc + rng.randf_range(140.0, 220.0)
+			var dir := Vector2(pts[k + 1].x - pts[k - 1].x, pts[k + 1].z - pts[k - 1].z).normalized()
+			var nrm := Vector2(-dir.y, dir.x) * (1.0 if rng.randf() < 0.5 else -1.0)
+			var c := Vector2(pts[k].x, pts[k].z) + nrm * 20.0
+			if land_sdf(c.x, c.y) < 25.0:
+				continue
+			var y := pts[k].y + 0.2
+			var bd := _new_building(c.x, c.y, rng.randf_range(10.0, 14.0), rng.randf_range(8.0, 11.0), -nrm, K.HOUSE, null)
+			bd.district = D.KEYS
+			bd.yaw = atan2(-nrm.x, -nrm.y)
+			bd.base_y = y
+			bd.style = _style_for(K.HOUSE, D.KEYS)
+			bd.floors = 1
+			bd.h = 4.4
+			bd.roof = 2
+			bd.name = "Swamp Cabin"
+			bd.door = Vector3(c.x - nrm.x * bd.sz * 0.5, y, c.y - nrm.y * bd.sz * 0.5)
+			bd.door_dir = Vector3(-nrm.x, 0, -nrm.y)
+			_stamp_pad(c, 12.0, y - 0.05)
+			var drive := PackedVector3Array([Vector3(pts[k].x, pts[k].y, pts[k].z), Vector3(c.x, y, c.y)])
+			_stamp_corridor(drive, 2.5, 8.0)
+			driveways.append(drive)
+
 
 ## Lowers the mountain around a tunnel portal: a level headwall area at road + PORTAL_H
 ## over the portal and a cut slope behind it, so the portal structure can cover the hole.
@@ -812,6 +925,7 @@ func _gen_buildings() -> void:
 			_:
 				_perimeter_lots(b, 18.0, 26.0, minf(24.0, d * 0.45), K.HOUSE)
 	_gen_villas()
+	_gen_keys_village()
 	_assign_shop_identities()
 
 func _face_toward_street(cx: float, cz: float, b: Block) -> Vector2:

@@ -595,14 +595,19 @@ func _skirt(o: Out, mb: MeshBuilder, vmap: Dictionary, gi0: int, gj0: int, gi1: 
 func splat(x: float, z: float, h: float, ny: float, core: bool) -> Color:
 	var nz := city.noise2.get_noise_2d(x * 1.9, z * 1.9)
 	var sand := clampf((2.3 + nz * 0.7 - h) / 0.9, 0.0, 1.0)
-	if z > 712.0 and x > -1750.0 and x < 1300.0:
+	if z > 712.0 and z < 980.0 and x > -1750.0 and x < 1300.0:
 		sand = maxf(sand, smoothstep(732.0, 752.0, z))
+	elif z > 980.0 and x < -150.0:
+		# Cypress Keys: grass and swamp mud, a thin sandy rim at the water
+		sand = clampf((0.75 + nz * 0.4 - h) / 0.5, 0.0, 1.0)
 	if x > 1460.0 and z > 480.0:
 		sand = clampf((1.6 + nz * 0.5 - h) / 0.8, 0.0, 1.0)
 	var rock := smoothstep(0.86, 0.72, ny) + smoothstep(105.0, 150.0, h) * 0.7
 	var dirt := clampf(nz * 1.4 - 0.25, 0.0, 0.6)
 	if x < -300.0 and z < -735.0:
 		dirt += 0.25
+	if z > 980.0 and x < -150.0:
+		dirt += 0.3 * (1.0 - smoothstep(1.2, 2.2, h))
 	if core:
 		dirt += 0.8
 	rock = clampf(rock, 0.0, 1.0) * (1.0 - sand)
