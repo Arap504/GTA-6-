@@ -8,9 +8,11 @@ static var _lib: AnimationLibrary
 static var _mutex := Mutex.new()
 
 # reference ground speeds for the locomotion clips (m/s at speed_scale 1)
-const WALK_SPEED := 1.45
-const JOG_SPEED := 3.6
-const RUN_SPEED := 6.2
+# (measured from the motion-capture clips in assets/anim/mocap.json)
+const WALK_SPEED := 1.25
+const JOG_SPEED := 2.72
+const RUN_SPEED := 3.39
+const MOCAP := "res://assets/anim/mocap.json"
 
 
 static func get_library() -> AnimationLibrary:
@@ -405,4 +407,41 @@ static func _build() -> AnimationLibrary:
 		d["head"] = Vector3(-2.0, 15.0 * sin(w), 0)
 		d["chest"] = Vector3(1.5 * sin(w * 2.0), 0, 0)
 		return d))
+	_load_mocap(lib)
 	return lib
+
+
+## Walk, jog, run, jump, fall and land from motion capture (tools/anim/bvh_retarget.py):
+## real gait with pelvis and shoulder twist instead of the keyframed sine cycles.
+static func _load_mocap(lib: AnimationLibrary) -> void:
+	if not FileAccess.file_exists(MOCAP):
+		return
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(MOCAP))
+	if not (data is Dictionary):
+		return
+	for nm: String in data:
+		var c: Dictionary = data[nm]
+		var a := Animation.new()
+		var length: float = c["length"]
+		var loop: bool = c["loop"]
+		a.length = length
+		a.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+		var hp: Array = c["hips_pos"]
+		var n := hp.size()
+		var step := length / float(n if loop else maxi(n - 1, 1))
+		var tracks: Dictionary = c["tracks"]
+		for bn: String in tracks:
+			var tr := a.add_track(Animation.TYPE_ROTATION_3D)
+			a.track_set_path(tr, "Skeleton3D:" + bn)
+			var keys: Array = tracks[bn]
+			for k in keys.size():
+				var q: Array = keys[k]
+				a.rotation_track_insert_key(tr, k * step, Quaternion(q[0], q[1], q[2], q[3]).normalized())
+		var tp := a.add_track(Animation.TYPE_POSITION_3D)
+		a.track_set_path(tp, "Skeleton3D:hips")
+		for k in n:
+			var p: Array = hp[k]
+			a.position_track_insert_key(tp, k * step, Vector3(p[0], p[1], p[2]))
+		if lib.has_animation(nm):
+			lib.remove_animation(nm)
+		lib.add_animation(nm, a)
