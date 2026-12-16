@@ -77,7 +77,7 @@ var _leak: ShaderMaterial
 var _leak_vp: SubViewport
 var _pending := 0          # 1 = title, 2 = game: waiting for the loading screen's minimum time
 const INTRO_FLARE := 4.0   # light leaks build up, then the flare opens onto the logo
-const INTRO_END := 9.8
+const INTRO_END := 12.8    # studio logo, then the game badge
 const MIN_BOOT_LOAD := 8.0
 const MIN_GAME_LOAD := 7.0
 var _intro_done := false
@@ -397,6 +397,10 @@ func _open_credits() -> void:
 		["", ""],
 		["Design, code, world and vehicles", "Iron Games Studios"],
 		["", ""],
+		["Character models: \"20 NPC Characters Pack - Lowpoly\" by ANTISEMITIC (Sketchfab), CC BY 4.0. Reduced, rigged and re-posed for this game.", ""],
+		["Motion capture: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu), retargeted.", ""],
+		["Font: Russo One by Jovanny Lemonad, SIL Open Font License.", ""],
+		["", ""],
 		["All places, brands and people in this game are fictional.", ""],
 	]
 	for l: Array in lines:
@@ -553,7 +557,7 @@ func _test_shots() -> void:
 	# screenshots through the intro, the loading cards and the title screen, then quit
 	if _t < _shot_next:
 		return
-	_shot_next = _t + (2.2 if view == View.LOADING else (0.25 if view == View.INTRO and _intro_t > 3.2 and _intro_t < 5.0 else (0.9 if view == View.INTRO else 3.0)))
+	_shot_next = _t + (2.2 if view == View.LOADING else (0.25 if view == View.INTRO and ((_intro_t > 3.2 and _intro_t < 5.0) or (_intro_t > 9.5 and _intro_t < 10.6)) else (0.9 if view == View.INTRO else 3.0)))
 	DirAccess.make_dir_recursive_absolute(_shot_dir)
 	get_viewport().get_texture().get_image().save_png("%s/front_%02d.png" % [_shot_dir, _shot_n])
 	_shot_n += 1
@@ -711,7 +715,23 @@ class _Logo extends Control:
 	var compact := false
 	var font: Font = load("res://assets/fonts/RussoOne-Regular.ttf")
 
+	var badge: Texture2D = load("res://assets/branding/game_logo.png")
+
 	func _draw() -> void:
+		if not compact and badge != null:
+			# round game badge, wordmark beside it
+			draw_texture_rect(badge, Rect2(-8, -16, 236, 236), false)
+			var bx := 244.0
+			var by := 98.0
+			draw_string(font, Vector2(bx, by), "REDLINE", HORIZONTAL_ALIGNMENT_LEFT, -1, 66, UiTheme.TEXT)
+			var bw := font.get_string_size("REDLINE ", HORIZONTAL_ALIGNMENT_LEFT, -1, 66).x
+			draw_string(font, Vector2(bx + bw, by), "I", HORIZONTAL_ALIGNMENT_LEFT, -1, 66, Color(0.95, 0.12, 0.1))
+			var ww := bw + font.get_string_size("I", HORIZONTAL_ALIGNMENT_LEFT, -1, 66).x
+			draw_rect(Rect2(bx, by + 12, ww * 0.72, 4), Color(0.95, 0.12, 0.1))
+			draw_rect(Rect2(bx + ww * 0.74, by + 12, ww * 0.14, 4), Color(1.0, 0.45, 0.1))
+			draw_rect(Rect2(bx + ww * 0.9, by + 12, ww * 0.1, 4), Color(1.0, 0.78, 0.3))
+			draw_string(UiTheme.font_semi, Vector2(bx + 2, by + 46), tr("SOLMARE BAY  ·  CYPRESS KEYS  ·  VALLE DORADO"), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 1, 1, 0.7))
+			return
 		var big := 40.0 if compact else 96.0
 		var y1 := big * 0.9
 		draw_string(font, Vector2(0, y1), "REDLINE", HORIZONTAL_ALIGNMENT_LEFT, -1, int(big), UiTheme.TEXT)
@@ -777,8 +797,12 @@ class _Emblem extends Control:
 	## studio intro: the Iron Games Studios logo fades in with a slow push-in, then "presents"
 	var t := 0.0
 	var logo: Texture2D = load("res://assets/branding/studio_logo.png")
+	var badge: Texture2D = load("res://assets/branding/game_logo.png")
+	const BADGE_AT := 5.85
 
 	func _draw() -> void:
+		if t >= BADGE_AT - 0.4:
+			_draw_badge(t - BADGE_AT)
 		if t < 0.0:
 			var hint0 := clampf((t + 2.6) / 0.5, 0.0, 1.0) * 0.35
 			draw_string(UiTheme.font_body, Vector2(size.x - 200, size.y - 28), tr("Tap to skip"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, hint0))
@@ -803,3 +827,29 @@ class _Emblem extends Control:
 				draw_line(Vector2(size.x * 0.5 - lw, y + 16), Vector2(size.x * 0.5 + lw, y + 16), Color(1.0, 0.6, 0.2, b), 2.0)
 		var hint := 0.35
 		draw_string(UiTheme.font_body, Vector2(size.x - 200, size.y - 28), tr("Tap to skip"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, hint))
+
+	## the REDLINE I badge: the light leaks dim to black, a red shock ring bursts and the badge
+	## pops in with a soft glow, drifts closer, then fades into the loading screen
+	func _draw_badge(g: float) -> void:
+		var dim := clampf((g + 0.4) / 0.5, 0.0, 1.0)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.88 * dim))
+		if g < 0.0 or badge == null:
+			return
+		var out := clampf((8.85 - BADGE_AT - g) / 0.55, 0.0, 1.0)
+		var a := clampf(g / 0.35, 0.0, 1.0) * out
+		var c := Vector2(size.x * 0.5, size.y * 0.48)
+		var e := ease(clampf(g / 0.7, 0.0, 1.0), 0.3)
+		var d := minf(size.y * 0.74, size.x * 0.6) * (0.78 + 0.22 * e + 0.035 * clampf(g / 2.0, 0.0, 1.0))
+		# glow behind the badge
+		for i in 6:
+			var gr := d * (0.5 + 0.05 * float(i + 1))
+			draw_circle(c, gr, Color(0.95, 0.18, 0.08, 0.06 * a * (1.0 - float(i) / 6.0)))
+		# shock ring
+		var rr := clampf(g / 0.8, 0.0, 1.0)
+		if rr < 1.0:
+			draw_arc(c, d * (0.5 + 0.55 * ease(rr, 0.4)), 0.0, TAU, 96, Color(1.0, 0.35, 0.15, (1.0 - rr) * 0.8), 3.0 + 6.0 * (1.0 - rr), true)
+		draw_texture_rect(badge, Rect2(c - Vector2(d, d) * 0.5, Vector2(d, d)), false, Color(1, 1, 1, a))
+		# white flash as it lands
+		var fl := clampf(1.0 - absf(g - 0.12) / 0.18, 0.0, 1.0)
+		if fl > 0.0:
+			draw_circle(c, d * 0.5, Color(1, 0.95, 0.9, 0.35 * fl))

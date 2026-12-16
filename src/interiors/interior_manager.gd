@@ -694,6 +694,8 @@ static func _col_name(ci: int) -> String:
 
 func _apply_cloth(base: Dictionary, it: Dictionary) -> Dictionary:
 	var lk := base.duplicate()
+	# shop clothes are made for the tailored body: wearing one leaves the default character model
+	lk["npc"] = -1
 	match String(it.get("kind", "")):
 		"top":
 			lk["top"] = int(it["cut"])
@@ -713,6 +715,7 @@ func _apply_cloth(base: Dictionary, it: Dictionary) -> Dictionary:
 			lk["bottom"] = CharModel.Bottom.PANTS
 			lk["bottom_col"] = Color(0.13, 0.17, 0.27)
 			lk["shoe_col"] = Color(0.92, 0.92, 0.9)
+			lk["npc"] = CharModel.NPC_PLAYER
 	return lk
 
 

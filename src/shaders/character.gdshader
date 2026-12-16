@@ -6,6 +6,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D faces : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D npc_atlas : source_color, filter_linear_mipmap, repeat_disable;
 instance uniform vec4 skin_col : source_color = vec4(0.78, 0.58, 0.45, 1.0);
 instance uniform vec4 top_col : source_color = vec4(0.2, 0.3, 0.5, 1.0);
 instance uniform vec4 bottom_col : source_color = vec4(0.15, 0.15, 0.2, 1.0);
@@ -61,6 +62,12 @@ void fragment() {
 		c *= 0.94 + 0.08 * n;
 		// soft subsurface-like warmth
 		BACKLIGHT = c * 0.25;
+	}
+	if (slot == 12) {
+		// textured NPC-pack character
+		c = texture(npc_atlas, UV).rgb;
+		rough = 0.75;
+		spec = 0.3;
 	}
 	ALBEDO = c * (1.0 - wet * 0.25);
 	ROUGHNESS = mix(rough, 0.25, wet * 0.6);

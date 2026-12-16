@@ -44,6 +44,13 @@ const PAL_HAIR := 6
 const PAL_CLOTH := 13
 const PAL_SHOE := 32
 
+## Textured, rigged characters (assets/characters, built by tools/npc). All share one atlas.
+const NPC_COUNT := 20
+const NPC_CIVILIANS := 17           # 17..19 wear police uniforms
+const NPC_POLICE := [17, 18, 19]
+const NPC_PLAYER := 12
+const NPC_ATLAS := "res://assets/characters/npc_atlas.png"
+
 static var _meshes := {}
 static var _skin: Skin
 static var _mat: ShaderMaterial
@@ -69,6 +76,8 @@ static func random_look(seed: int) -> Dictionary:
 	lk["hair"] = ([Hair.LONG, Hair.LONG, Hair.BUN, Hair.SHORT, Hair.CAP][r.randi() % 5]) if fem else ([Hair.SHORT, Hair.SHORT, Hair.BUZZ, Hair.BALD, Hair.CAP][r.randi() % 5])
 	recolor(lk, r)
 	lk["face"] = (r.randi() % 8) * 2 + (1 if fem else 0)
+	# about half the people are characters from the textured NPC pack
+	lk["npc"] = r.randi() % NPC_CIVILIANS if r.randf() < 0.55 else -1
 	return lk
 
 
@@ -203,17 +212,27 @@ static func _init_shared() -> void:
 		_mat.shader = load("res://src/shaders/character.gdshader")
 		_mat.set_shader_parameter("faces", Mats.tex_faces)
 		_mat.set_shader_parameter("noise_tex", Mats.tex_noise)
+		_mat.set_shader_parameter("npc_atlas", load(NPC_ATLAS))
 	_mutex.unlock()
 
 
+## Mesh-variant key: the NPC pack index, or the procedural cut.
+static func shape_key(lk: Dictionary) -> String:
+	var npc := int(lk.get("npc", -1))
+	if npc >= 0:
+		return "npc%d" % npc
+	return "%d|%d|%d|%d|%d" % [lk.get("build", 1), int(float(lk.get("shape", 0.0)) * 4.0 + 0.5), lk.get("top", 0), lk.get("bottom", 0), lk.get("hair", 2)]
+
+
 static func mesh_for(lk: Dictionary) -> ArrayMesh:
-	var key := "%d|%d|%d|%d|%d" % [lk.get("build", 1), int(float(lk.get("shape", 0.0)) * 4.0 + 0.5), lk.get("top", 0), lk.get("bottom", 0), lk.get("hair", 2)]
+	var key := shape_key(lk)
 	_mutex.lock()
 	var m: ArrayMesh = _meshes.get(key)
 	_mutex.unlock()
 	if m:
 		return m
-	m = _build_mesh(lk)
+	var npc := int(lk.get("npc", -1))
+	m = load("res://assets/characters/npc_%02d.res" % npc) if npc >= 0 else _build_mesh(lk)
 	_mutex.lock()
 	_meshes[key] = m
 	_mutex.unlock()
@@ -225,7 +244,7 @@ static func mesh_for(lk: Dictionary) -> ArrayMesh:
 static var _baked := {}
 
 static func baked(lk: Dictionary, clip: String, t := 0.0) -> ArrayMesh:
-	var key := "%d|%d|%d|%d|%d|%s" % [lk.get("build", 1), int(float(lk.get("shape", 0.0)) * 4.0 + 0.5), lk.get("top", 0), lk.get("bottom", 0), lk.get("hair", 2), clip]
+	var key := "%s|%s" % [shape_key(lk), clip]
 	_mutex.lock()
 	var m: ArrayMesh = _baked.get(key)
 	_mutex.unlock()

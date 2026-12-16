@@ -10,6 +10,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform highp sampler2D bone_tex : filter_nearest, repeat_disable;
 uniform sampler2D faces : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D npc_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 pal[36];
 uniform float wet = 0.0;
 
@@ -79,7 +80,7 @@ void vertex() {
 	} else if (sl == 10) {
 		// umbrella cloth: mostly black, every third one in the person's accent colour
 		c = (int(face) % 3 == 0) ? pal[pb / 40].rgb * 0.85 : vec3(0.022, 0.022, 0.027);
-	} else if (sl >= 8) {
+	} else if (sl >= 8 && sl != 12) {
 		c = vec3(0.012);
 	}
 	vcol = c;
@@ -130,6 +131,12 @@ void fragment() {
 	if (slot == 0 || slot == 5) {
 		c *= 0.94 + 0.08 * n;
 		BACKLIGHT = c * 0.25;
+	}
+	if (slot == 12) {
+		// textured NPC-pack character
+		c = texture(npc_atlas, UV).rgb;
+		rough = 0.75;
+		spec = 0.3;
 	}
 	ALBEDO = c * (1.0 - wet * 0.25);
 	ROUGHNESS = mix(rough, 0.25, wet * 0.6);

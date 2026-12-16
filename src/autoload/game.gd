@@ -14,7 +14,7 @@ var player_look := {
 	"build": 1, "shape": 0.5, "height": 1.0, "top": CharModel.Top.JACKET, "bottom": CharModel.Bottom.PANTS,
 	"hair": CharModel.Hair.SHORT, "skin": Color(0.72, 0.52, 0.38), "hair_col": Color(0.1, 0.07, 0.05),
 	"top_col": Color(0.12, 0.13, 0.16), "bottom_col": Color(0.13, 0.17, 0.27), "shoe_col": Color(0.92, 0.92, 0.9),
-	"accent_col": Color(0.75, 0.2, 0.15), "face": 4,
+	"accent_col": Color(0.75, 0.2, 0.15), "face": 4, "npc": CharModel.NPC_PLAYER,
 }
 var cash := 350
 var bank := 1800
@@ -168,6 +168,8 @@ func to_dict() -> Dictionary:
 
 func from_dict(d: Dictionary) -> void:
 	player_look = d.get("look", player_look)
+	if not player_look.has("npc"):
+		player_look["npc"] = CharModel.NPC_PLAYER
 	cash = d.get("cash", 350)
 	bank = d.get("bank", 1800)
 	owned_vehicles = d.get("vehicles", [])

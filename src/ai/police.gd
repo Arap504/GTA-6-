@@ -139,6 +139,7 @@ static func make_looks() -> Array[Dictionary]:
 		lk["top"] = CharModel.Top.LONG
 		lk["bottom"] = CharModel.Bottom.PANTS
 		lk["hair"] = CharModel.Hair.CAP
+		lk["npc"] = CharModel.NPC_POLICE[i % 3]
 		lk["build"] = 1
 		lk["height"] = 1.0
 		lk["top_col"] = Color(0.1, 0.13, 0.23)

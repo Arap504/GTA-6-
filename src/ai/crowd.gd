@@ -115,6 +115,7 @@ static func material() -> ShaderMaterial:
 	_mat.set_shader_parameter("bone_tex", _tex)
 	_mat.set_shader_parameter("faces", Mats.tex_faces)
 	_mat.set_shader_parameter("noise_tex", Mats.tex_noise)
+	_mat.set_shader_parameter("npc_atlas", load(CharModel.NPC_ATLAS))
 	var pal := CharModel.palette()
 	var lin := PackedColorArray()
 	for c in pal:
@@ -133,7 +134,7 @@ static func pack(lk: Dictionary, props: int) -> Color:
 
 
 static func mesh_key(lk: Dictionary) -> String:
-	return "%d|%d|%d|%d|%d" % [lk.get("build", 1), int(float(lk.get("shape", 0.0)) * 4.0 + 0.5), lk.get("top", 0), lk.get("bottom", 0), lk.get("hair", 2)]
+	return CharModel.shape_key(lk)
 
 
 ## Crowd version of a look's mesh: bone indices / weight / material slot in CUSTOM0 instead of a
