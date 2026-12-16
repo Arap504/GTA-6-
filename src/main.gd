@@ -541,7 +541,64 @@ func _spot_taken(p: Vector3) -> bool:
 
 
 ## Scripted input for automated play tests: walk, turn, sprint, jump; screenshots along the way.
+var _probe := {}
+
+
+## Test: walks the Alba Tunnel road from the south approach to the north portal, checking that
+## there is ground under every step and that the player does not fall through.
+func _tunnel_probe(dt: float) -> void:
+	if _probe.is_empty():
+		var pts := PackedVector3Array()
+		for e in city.edge_cls.size():
+			if city.edge_cls[e] == CityStyle.RC.TUNNEL:
+				pts = city.edge_pts[e]
+		_probe = {"z": (CityData.TUNNEL_Z_N + 8.0) if _args_has("north") else (CityData.TUNNEL_Z_S + 24.0), "t": 0.0, "pts": pts, "bad": 0}
+	_probe["t"] = float(_probe["t"]) + dt
+	var z: float = _probe["z"]
+	if float(_probe["t"]) < 1.2:
+		return
+	if not _probe.has("y"):
+		# road height here: the approach / tunnel edges
+		var y := city.surface_y(CityData.TUNNEL_X, z)
+		var pts: PackedVector3Array = _probe["pts"]
+		if z <= CityData.TUNNEL_Z_S and z >= CityData.TUNNEL_Z_N and pts.size() > 1:
+			var k := clampf((CityData.TUNNEL_Z_S - z) / (CityData.TUNNEL_Z_S - CityData.TUNNEL_Z_N), 0.0, 1.0)
+			y = lerpf(pts[0].y, pts[pts.size() - 1].y, k)
+		_probe["y"] = y
+		player.teleport(Vector3(CityData.TUNNEL_X + 2.0, y + 1.2, z), PI)
+		return
+	if float(_probe["t"]) < 2.6 or (not streamer.physics_ready_at(Vector3(CityData.TUNNEL_X, 0, z)) and float(_probe["t"]) < 12.0):
+		if not streamer.physics_ready_at(Vector3(CityData.TUNNEL_X, 0, z)):
+			player.global_position = Vector3(CityData.TUNNEL_X + 2.0, float(_probe["y"]) + 1.2, z)
+			player.velocity = Vector3.ZERO
+		return
+	if not _probe.has("settle"):
+		# physics is there: put the player down once more and let them stand for a moment
+		_probe["settle"] = true
+		player.teleport(Vector3(CityData.TUNNEL_X + 2.0, float(_probe["y"]) + 1.2, z), PI)
+		_probe["t"] = 2.0
+		return
+	_probe.erase("settle")
+	var y0: float = _probe["y"]
+	_probe.erase("y")
+	var q := PhysicsRayQueryParameters3D.create(Vector3(CityData.TUNNEL_X + 2.0, y0 + 2.0, z), Vector3(CityData.TUNNEL_X + 2.0, y0 - 30.0, z), 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var py := player.global_position.y
+	var ok := hit and absf(float(hit["position"].y) - y0) < 1.5 and py > y0 - 1.0
+	if not ok:
+		_probe["bad"] = int(_probe["bad"]) + 1
+	printerr("probe z %.0f road %.2f hm %.2f hit %s player %.2f %s" % [z, y0, city.height_at(CityData.TUNNEL_X + 2.0, z), str(hit["position"].y) if hit else "none", py, "OK" if ok else "FALL"])
+	_probe["z"] = z - 4.0
+	_probe["t"] = 0.0
+	if z - 4.0 < CityData.TUNNEL_Z_N - 30.0:
+		printerr("probe done, bad ", _probe["bad"])
+		get_tree().quit()
+
+
 func _auto_test(dt: float) -> void:
+	if _args_has("tunnelprobe"):
+		_tunnel_probe(dt)
+		return
 	if _drive_test:
 		_auto_drive(dt)
 		return

@@ -24,7 +24,7 @@ const BRIDGE_TOP := 14.0
 const TUNNEL_X := 296.0
 const TUNNEL_Z_S := -1072.0
 const TUNNEL_Z_N := -1264.0
-const GEN_VERSION := 10
+const GEN_VERSION := 11
 const PORTAL_H := 12.0
 const KEYS_X := -880.0           # Keys Causeway: from the beach boulevard south to Cypress Keys
 const KEYS_Z := 1120.0           # where the causeway lands on the keys
@@ -666,6 +666,16 @@ func _gen_keys_village() -> void:
 	for l: Array in lots:
 		var c: Vector2 = l[0]
 		var face: Vector2 = l[1]
+		# keep clear of the loop road's legs: step back (away from the street it faces) until clear
+		var clear := 0.5 * Vector2(float(l[4]), float(l[5])).length() + 7.0
+		var tries := 0
+		while _keys_road_dist(c) < clear and tries < 12:
+			c -= face * 4.0
+			c.y += 3.0
+			tries += 1
+		if _keys_road_dist(c) < clear:
+			continue
+		_stamp_pad(c, 0.5 * Vector2(float(l[4]), float(l[5])).length() + 2.0, BASE_H - 0.05)
 		var bd := _new_building(c.x, c.y, l[4], l[5], face, l[2], null)
 		bd.district = D.KEYS
 		bd.yaw = atan2(-face.x, -face.y)
@@ -694,6 +704,8 @@ func _gen_keys_village() -> void:
 			if land_sdf(c.x, c.y) < 25.0:
 				continue
 			var y := pts[k].y + 0.2
+			if _keys_road_dist(c) < 16.0:
+				continue
 			var bd := _new_building(c.x, c.y, rng.randf_range(10.0, 14.0), rng.randf_range(8.0, 11.0), -nrm, K.HOUSE, null)
 			bd.district = D.KEYS
 			bd.yaw = atan2(-nrm.x, -nrm.y)
@@ -705,10 +717,27 @@ func _gen_keys_village() -> void:
 			bd.name = "Swamp Cabin"
 			bd.door = Vector3(c.x - nrm.x * bd.sz * 0.5, y, c.y - nrm.y * bd.sz * 0.5)
 			bd.door_dir = Vector3(-nrm.x, 0, -nrm.y)
-			_stamp_pad(c, 12.0, y - 0.05)
+			_stamp_pad(c, 0.5 * Vector2(bd.sx, bd.sz).length() + 3.0, y - 0.05)
 			var drive := PackedVector3Array([Vector3(pts[k].x, pts[k].y, pts[k].z), Vector3(c.x, y, c.y)])
 			_stamp_corridor(drive, 2.5, 8.0)
 			driveways.append(drive)
+
+
+## Distance from p to the nearest point of the Cypress Keys roads.
+func _keys_road_dist(p: Vector2) -> float:
+	var best := 1e9
+	for e in edge_pts.size():
+		var nm := edge_name[e]
+		if nm != "Cypress Loop" and nm != "Mangrove Road" and nm != "Keys Causeway":
+			continue
+		var pts := edge_pts[e]
+		for k in pts.size() - 1:
+			var a := Vector2(pts[k].x, pts[k].z)
+			var b := Vector2(pts[k + 1].x, pts[k + 1].z)
+			var ab := b - a
+			var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+			best = minf(best, (p - a - ab * t).length())
+	return best
 
 
 ## Lowers the mountain around a tunnel portal: a level headwall area at road + PORTAL_H

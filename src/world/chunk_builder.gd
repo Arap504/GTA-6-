@@ -488,7 +488,7 @@ func _terrain(o: Out, mask: PackedByteArray) -> void:
 					var p10 := _hp(i0 + ci + 1, j0 + cj)
 					var p11 := _hp(i0 + ci + 1, j0 + cj + 1)
 					var p01 := _hp(i0 + ci, j0 + cj + 1)
-					o.tri_faces.append_array(PackedVector3Array([p00, p11, p10, p00, p01, p11]))
+					o.tri_faces.append_array(PackedVector3Array([p00, p10, p11, p00, p11, p01]))
 		else:
 			o.heights.resize(17 * 17)
 			for j in 17:

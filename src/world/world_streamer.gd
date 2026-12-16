@@ -314,7 +314,7 @@ func _make_body(ch: Chunk) -> void:
 		ch.shapes.append(hs)
 	if o.tri_faces.size() > 0:
 		var cs := PhysicsServer3D.concave_polygon_shape_create()
-		PhysicsServer3D.shape_set_data(cs, {"faces": o.tri_faces, "backface_collision": false})
+		PhysicsServer3D.shape_set_data(cs, {"faces": o.tri_faces, "backface_collision": true})
 		PhysicsServer3D.body_add_shape(body, cs)
 		ch.shapes.append(cs)
 	for b in o.boxes:

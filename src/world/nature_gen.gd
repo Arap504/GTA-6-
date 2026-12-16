@@ -159,7 +159,8 @@ static func _pine(o: ChunkBuilder.Out, pos: Vector3, s: float, seed: int, cypres
 	PropGen.mat(pm, BARK * 0.9, 0.9)
 	pm.tube(pos - Vector3(0, 0.3, 0), pos + Vector3(0, h * 0.97, 0), 0.27 * s, 0.05 * s, 6)
 	# dark solid core: hides the gaps between branch sprays and gives the crown mass
-	PropGen.mat(pm, Color(0.055, 0.1, 0.065), 0.95)
+	# (cypresses show much more of it, so theirs is a lighter, warmer green)
+	PropGen.mat(pm, Color(0.16, 0.24, 0.12) if cypress else Color(0.055, 0.1, 0.065), 0.95)
 	var core_y := h * (0.3 if not cypress else 0.1)
 	pm.cylinder(pos + Vector3(0, core_y, 0), wbase * (0.42 if not cypress else 0.7), h * 0.95 - core_y, 6, 0.0, false)
 	var mb := o.g("foliage")
