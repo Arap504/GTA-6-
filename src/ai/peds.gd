@@ -12,7 +12,7 @@ extends Node3D
 ## distance, and only people close to the player get a collision capsule.
 
 enum St { WALK, WAIT, CROSS, GOTO, ACT, BACK, FLEE, COWER, DODGE, AIR, DOWN, GETUP }
-enum Act { NONE, SIT, WINDOW, CHAT, PHONE, BEACH, ENTER, STAND }
+enum Act { NONE, SIT, WINDOW, CHAT, PHONE, BEACH, ENTER, STAND, GAWK }
 enum Kind { LOCAL, COMMUTER, SHOPPER, TOURIST, JOGGER }
 
 const PRESET_COUNT := [20, 30, 40, 52]
@@ -121,6 +121,8 @@ var _rain := 0.0
 var _pl_pos := Vector3.ZERO
 var _pl_vel := Vector3.ZERO
 var _pl_foot := true
+var _gawk_t := -100.0
+var _gawk_at := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -985,6 +987,13 @@ func _think_act(P: Ped, dt: float) -> void:
 			_set_clip(P, Crowd.C.IDLE if talking else Crowd.C.TALK, 0.4)
 			_set_clip(P.partner, Crowd.C.TALK if talking else Crowd.C.IDLE, 0.4)
 			P.partner.sub = P.sub + 0.5
+	if P.act == Act.GAWK and P.timer > 0.0:
+		# the onlookers keep switching between filming, talking and just staring
+		P.sub -= dt
+		if P.sub <= 0.0:
+			P.sub = _rng.randf_range(3.0, 7.0)
+			var opts := [Crowd.C.PHONE_TEXT, Crowd.C.IDLE, Crowd.C.TALK, Crowd.C.PHONE_TALK]
+			_set_clip(P, opts[_rng.randi() % opts.size()], 0.5)
 	if P.timer <= 0.0:
 		_leave(P)
 
@@ -1075,6 +1084,51 @@ func _think_flee(P: Ped, dt: float) -> void:
 			P.vel = d.normalized() * P.spd
 			return
 	_follow(P, P.spd)
+
+
+## Public: something worth watching happened at `at` (a crash, a car on fire, someone run over):
+## people around who are not running for their lives walk over, stop in a loose ring at a safe
+## distance and watch, film it on their phones, point and talk about it, then go on their way.
+func gawk(at: Vector3, r: float, share := 0.6) -> void:
+	var now := Time.get_ticks_msec() * 0.001
+	if now - _gawk_t < 5.0 and at.distance_to(_gawk_at) < 25.0:
+		return
+	_gawk_t = now
+	_gawk_at = at
+	var n := 0
+	for P in peds:
+		if P.dead or n >= 9:
+			continue
+		if P.st != St.WALK and P.st != St.WAIT and not (P.st == St.ACT and P.act != Act.SIT and P.act != Act.BEACH):
+			continue
+		var d := Vector2(P.pos.x - at.x, P.pos.z - at.z).length()
+		if d > r or d < 4.0 or _rng.randf() > share:
+			continue
+		_release_spot(P)
+		if P.partner != null:
+			P.partner.partner = null
+			P.partner = null
+		var dir := Vector3(P.pos.x - at.x, 0, P.pos.z - at.z) / d
+		dir = dir.rotated(Vector3.UP, _rng.randf_range(-0.5, 0.5))
+		P.goal = at + dir * _rng.randf_range(7.0, 11.0)
+		P.goal.y = P.gy
+		P.goal_yaw = atan2(dir.x, dir.z)
+		P.act = Act.GAWK
+		var r2 := _rng.randf()
+		if P.props & Crowd.PROP_PHONE or r2 < 0.55:
+			P.aclip = Crowd.C.PHONE_TEXT if r2 < 0.75 else Crowd.C.PHONE_TALK
+		else:
+			P.aclip = Crowd.C.TALK if r2 < 0.85 else Crowd.C.WAVE
+		P.timer = _rng.randf_range(14.0, 30.0)
+		P.spd = P.base_spd * 1.25
+		P.st = St.GOTO
+		_set_clip(P, P.loco, 0.3)
+		n += 1
+
+
+## Onlookers arrive once the panic has settled.
+func gawk_later(at: Vector3, r: float, delay: float) -> void:
+	get_tree().create_timer(delay).timeout.connect(func() -> void: gawk(at, r, 0.7))
 
 
 ## Public: something frightening happened at `at` (crash, explosion, shots, a person run over).
@@ -1189,6 +1243,7 @@ func _hit(P: Ped, T: Array, sp: float) -> void:
 	if bool(T[6]):
 		Game.crime.emit("hit_pedestrian", P.pos, 2 if P.hurt else 1)
 	panic(P.pos, 28.0)
+	gawk_later(P.pos, 50.0, 7.0)
 
 
 # ====================================================================== motion

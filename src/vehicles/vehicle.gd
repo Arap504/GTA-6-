@@ -1408,6 +1408,8 @@ func _apply_impact(dv: float, lp: Vector3, other: Object, pre_v := Vector3.ZERO)
 	health -= dmg
 	_add_dent(lp, clampf(sev * 0.016, 0.015, 0.17))
 	Audio.play_at("crash", global_position, clampf(sev / 12.0, 0.2, 1.0))
+	if sev > 5.0 and Game.peds != null and kind != BOAT:
+		Game.peds.gawk_later(global_position, 40.0, 1.5)
 	if is_player:
 		if other is Vehicle and dv > 6.0:
 			# ramming someone (our fault: we drove into them) in front of the police;
@@ -1501,6 +1503,8 @@ func _engine_pos() -> Vector3:
 
 func _start_fire() -> void:
 	burn_t = 0.0
+	if Game.peds != null:
+		Game.peds.gawk_later(global_position, 50.0, 2.0)
 	engine_on = false
 	_fire = Fx.fire(14, 0.9)
 	_fire.position = _engine_pos()

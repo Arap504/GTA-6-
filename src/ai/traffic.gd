@@ -1565,6 +1565,7 @@ func on_explosion(at: Vector3, r: float) -> void:
 					release(ag)
 	if Game.peds != null:
 		Game.peds.panic(at, r * 3.0)
+		Game.peds.gawk_later(at, r * 5.0, 9.0)
 
 
 # ====================================================================== physics agents
