@@ -10,7 +10,7 @@ const WEATHER_BUS := "Weather"
 const ENGINE_BUS := "Engine"
 const SPEED_OF_SOUND := 343.0
 const MUSIC_BUS := "Music"
-const SFX := {"crash": "res://assets/audio/crash.ogg", "pass": "res://assets/audio/car_pass.ogg"}
+const SFX := {"crash": "res://assets/audio/crash.ogg", "pass": "res://assets/audio/car_pass.ogg", "splash": "res://assets/audio/splash.ogg"}
 const POOL := 8
 
 var _rain: AudioStreamPlayer

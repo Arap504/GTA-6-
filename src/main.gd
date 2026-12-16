@@ -459,7 +459,7 @@ func _spawn_demo_vehicles() -> void:
 		player.teleport(stand, atan2(away.x, away.z))
 		streamer.focus = stand
 		return
-	if _test_veh != "" and _test_veh != "marlin":
+	if _test_veh != "" and int(VehicleSpecs.get_spec(_test_veh)["body"]) != VehicleSpecs.Body.BOAT:
 		ids.erase(_test_veh)
 		ids.insert(0, _test_veh)
 	var spots := curb_spots(player.global_position, ids.size(), 7.2)
@@ -471,6 +471,13 @@ func _spawn_demo_vehicles() -> void:
 		# boat tests: stand on the finger pier next to a moored boat of that model and board it
 		marina.activate_now()
 		var b := marina.nearest(Marina.CENTER, _test_veh)
+		if _args_has("instant"):
+			# straight onto the water off the pier head, already at the helm
+			var bxf := marina.free_spot(_test_veh)
+			var bv := vehicles.spawn(_test_veh, bxf.origin + Vector3(0, 0.3, 40.0), PI)
+			player.enter_vehicle(bv, 0, true)
+			streamer.focus = bv.global_position
+			return
 		if not b.is_empty():
 			var stand: Vector3 = b["stand"]
 			player.teleport(stand, PI * 0.5 if (b["pos"] as Vector3).x > Marina.WALK_X else -PI * 0.5)
@@ -1261,6 +1268,14 @@ func _auto_drive(dt: float) -> void:
 	elif t >= 14.5 and t < 16.5:
 		Controls.touch_brake = 1.0
 		Controls.touch_steer = -0.5
+	if v and v._jet:
+		# jet ski: hop at full speed
+		if (t > 8.0 and t < 8.15) or (t > 9.6 and t < 9.75):
+			Controls.press("handbrake")
+		else:
+			Controls.release("handbrake")
+		if v.air_t > 0.0:
+			printerr("air %.2f y %.2f" % [v.air_t, v.global_position.y])
 	if _once("cam1", 6.0) or _once("cam2", 7.5) or _once("cam3", 9.0):
 		_tap("camera")
 	if _once("exit", 17.0):

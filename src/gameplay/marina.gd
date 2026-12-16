@@ -14,7 +14,7 @@ const WALK_HALF := 2.0
 const FINGER_HALF := 0.8
 const VISITOR := Vector3(880, 0, 999)
 
-const MODELS := {"yacht": [15.9, 4.5, 1.25], "cruiser": [12.6, 3.85, 1.05], "marlin": [7.8, 2.55, 0.65]}   # L, beam, draft
+const MODELS := {"yacht": [15.9, 4.5, 1.25], "cruiser": [12.6, 3.85, 1.05], "marlin": [7.8, 2.55, 0.65], "jetski": [3.3, 1.18, 0.3]}   # L, beam, draft
 
 var berths: Array[Dictionary] = []    # {pos, yaw, model, color, v: Vehicle, taken: bool}
 var _active := false
@@ -42,7 +42,9 @@ func setup(city: CityData) -> void:
 				elif depth > 2.8:
 					pick = "cruiser" if r < 0.45 else ("marlin" if r < 0.8 else "")
 				elif depth > 1.5:
-					pick = "marlin" if r < 0.7 else ""
+					pick = "marlin" if r < 0.45 else "jetski"
+				elif depth > 0.7:
+					pick = "jetski"
 				if pick == "":
 					continue
 				var dim: Array = MODELS[pick]

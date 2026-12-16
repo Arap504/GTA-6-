@@ -146,6 +146,10 @@ var _ray: PhysicsRayQueryParameters3D
 var _axles: Array = []
 var _buoy := PackedVector3Array()
 var _prop := Vector3.ZERO
+var _jet := false            # jet ski: hops on the handbrake button, flies off wave crests
+var _hop_prev := false
+var _hop_cd := 0.0
+var air_t := 0.0
 var _buoy_d := 0.3           # boats: buoy depth at rest (softer, deeper-riding hulls for bigger boats)
 var _yaw_damp := 3.0
 var _turn := 1.0
@@ -280,6 +284,7 @@ func _physics_setup() -> void:
 		_buoy_d = float(model.extra.get("buoy_d", 0.3))
 		_yaw_damp = float(spec.get("yaw_damp", 3.0))
 		_turn = float(spec.get("turn", 1.0))
+		_jet = spec.has("jet")
 		if not model.extra.has("rest"):
 			model.extra["rest"] = _hydro_rest(_buoy, model.com, _buoy_d)
 		_rest = model.extra["rest"]
@@ -1264,7 +1269,9 @@ func _boat_forces(st: PhysicsDirectBodyState3D, dt: float, xf: Transform3D, lv: 
 	rpm = lerpf(rpm, (_idle + absf(thr) * (_redline - _idle)) if engine_on else 0.0, minf(1.0, dt * 4.0))
 	load_k = absf(thr)
 	gear = 1 if thr >= 0.0 else -1
-	drive_force = thr * minf(_power * 0.62 / maxf(absf(fwd_speed), 3.0), mass * 3.2)
+	drive_force = thr * minf(_power * 0.62 / maxf(absf(fwd_speed), 3.0), mass * (5.0 if _jet else 3.2))
+	if _jet:
+		_jet_forces(st, dt, xf, lv, av, frac)
 	if frac <= 0.0:
 		return
 	var vl := b.transposed() * lv
@@ -1282,6 +1289,39 @@ func _boat_forces(st: PhysicsDirectBodyState3D, dt: float, xf: Transform3D, lv: 
 		st.apply_torque(fwd * steer * minf(absf(vz), 20.0) * mass * 0.05 * frac)
 		if vz > 6.0:
 			st.apply_force(up * mass * 0.7 * minf((vz - 6.0) / 12.0, 1.0), xf * Vector3(0, 0, -model.length * 0.3) - origin)
+
+
+## Jet ski extras: a hop on the handbrake button (higher the faster you go), extra lift when it
+## leaves a wave crest at speed, and in the air it levels itself out so it lands flat; steering
+## in the air spins it round.
+func _jet_forces(st: PhysicsDirectBodyState3D, dt: float, xf: Transform3D, lv: Vector3, av: Vector3, frac: float) -> void:
+	var b := xf.basis
+	var fwd := -b.z
+	var sp := maxf(0.0, lv.dot(fwd))
+	var hop := handbrake and driver != null and not wrecked
+	_hop_cd -= dt
+	if hop and not _hop_prev and frac > 0.2 and _hop_cd <= 0.0:
+		st.apply_central_impulse(Vector3.UP * mass * (4.6 + minf(sp, 30.0) * 0.14))
+		st.apply_torque_impulse(b.x * mass * 0.25)
+		_hop_cd = 0.7
+		Audio.play_at("splash", xf.origin, 0.8)
+	_hop_prev = hop
+	if frac > 0.0 and frac < 0.5 and lv.y > 1.2 and sp > 10.0:
+		# riding off a crest: carry on upwards
+		st.apply_central_force(Vector3.UP * mass * G * 0.45)
+	if frac <= 0.0:
+		air_t += dt
+		var lvl := b.y.cross(Vector3.UP)
+		st.apply_torque(lvl * mass * 2.2 - av * mass * 0.35)
+		if driver != null:
+			st.apply_torque(Vector3.UP * steer_in * -mass * 1.6)
+	else:
+		if air_t > 0.35:
+			# landing: a burst of spray and a thump
+			Audio.play_at("splash", xf.origin, minf(1.0, 0.4 + air_t * 0.5))
+			if is_player:
+				Input.vibrate_handheld(int(clampf(air_t * 120.0, 40.0, 180.0)))
+		air_t = 0.0
 
 
 ## Ocean surface height: the Sea swell, damped in shallow water (matches water.gdshader).
