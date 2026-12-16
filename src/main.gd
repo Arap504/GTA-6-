@@ -72,6 +72,8 @@ var _ui_steps: Array = []
 var _interior_test := ""
 var _menu_test := ""
 var _continue := false
+var front: FrontEnd = null      # intro, loading and title screens (normal launches only)
+var _force_new := false
 var _test_veh := ""
 var _test_log_t := 0.0
 var _test_at := Vector3.INF
@@ -149,6 +151,11 @@ func _ready() -> void:
 	Game.wenv = wenv
 	Game.streamer = streamer
 	boot_text = "Generating Solmare Bay"
+	if OS.get_cmdline_user_args().is_empty():
+		front = FrontEnd.new()
+		front.main = self
+		add_child(front)
+		front.start_requested.connect(_on_front_start)
 	_boot_task = WorkerThreadPool.add_task(_gen_city, true, "city")
 	Settings.changed.connect(_apply_quality)
 
@@ -171,7 +178,17 @@ func _apply_quality() -> void:
 	wenv.apply_quality(Settings.preset)
 
 
+func _on_front_start(new_game: bool) -> void:
+	_force_new = new_game
+	if new_game:
+		wenv.set_time(9.0)
+	start_game()
+
+
 func _process(_delta: float) -> void:
+	if front != null and phase != Phase.PLAY and phase != Phase.MENU:
+		front.progress = boot_progress
+		front.stage = boot_text
 	match phase:
 		Phase.BOOT:
 			boot_progress = 0.1
@@ -217,12 +234,16 @@ func _process(_delta: float) -> void:
 				if not _shots.is_empty():
 					cam.mode = CamRig.Mode.CINEMATIC
 					phase = Phase.MENU
+				elif front != null:
+					phase = Phase.MENU
+					wenv.set_time(17.4)
+					front.show_title()
 				else:
 					start_game()
 		Phase.MENU:
 			if not _shots.is_empty():
 				_shot_step()
-			else:
+			elif front == null:
 				cam.orbit_center = Vector3(0, 0, 0)
 				streamer.focus = cam.camera.global_position
 		Phase.LOADING:
@@ -243,6 +264,8 @@ func _process(_delta: float) -> void:
 				_place_player()
 				_start_ai()
 				phase = Phase.PLAY
+				if front != null:
+					front.hide_all()
 				printerr("play ms ", Time.get_ticks_msec() - _t0)
 		Phase.PLAY:
 			streamer.focus = player.global_position
@@ -255,7 +278,7 @@ func start_game() -> void:
 	# a normal launch continues the latest save; test runs start fresh unless asked
 	var slot := SaveSys.latest()
 	var loaded := false
-	if slot >= 0 and (_continue or _autoplay < 0.0):
+	if slot >= 0 and (_continue or _autoplay < 0.0) and not _force_new:
 		loaded = SaveSys.load_game(slot)
 	if not loaded:
 		Game.reset_new_game()
@@ -316,6 +339,8 @@ func start_game() -> void:
 				Crowd.mesh_for(lk)
 			printerr("ai build: graph %d ms, spots %d ms (%d), drivers %d ms, crowd %d ms" % [t1 - t0, t2 - t1, _spots.size(), t3 - t2, Time.get_ticks_msec() - t3])
 			_graph = g, false, "road graph")
+	boot_text = "Streaming the city around you"
+	boot_progress = 0.0
 	phase = Phase.LOADING
 
 
