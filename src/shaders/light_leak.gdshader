@@ -14,7 +14,7 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) {
 	float v = 0.0, a = 0.5;
-	for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; }
+	for (int i = 0; i < 3; i++) { v += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; }
 	return v;
 }
 
@@ -44,8 +44,7 @@ void fragment() {
 	vec3 hot = vec3(1.0, 0.78, 0.5);
 	float leak = (t < flare_t) ? 1.0 : mix(1.0, after, smoothstep(0.0, 1.2, ft));
 	col = col * flick * build * leak + hot * (streak * 1.6 + flare * 1.1);
-	// film grain and a vignette
-	col += (hash(uv * 900.0 + fract(t * 23.0)) - 0.5) * 0.04;
+	// vignette
 	col *= 1.0 - 0.6 * pow(length(uv - 0.5) * 1.25, 2.4);
 	COLOR = vec4(max(col, vec3(0.0)), 1.0);
 }

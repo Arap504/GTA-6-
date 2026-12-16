@@ -69,6 +69,7 @@ var _tip_t := 0.0
 var _shown := 0.0
 var _intro_t := 0.0
 var _leak: ShaderMaterial
+var _leak_vp: SubViewport
 var _pending := 0          # 1 = title, 2 = game: waiting for the loading screen's minimum time
 const INTRO_FLARE := 4.0   # light leaks build up, then the flare opens onto the logo
 const INTRO_END := 9.8
@@ -122,14 +123,31 @@ func _build_intro() -> void:
 	_intro = Control.new()
 	_intro.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_intro.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# the light leaks are soft, so they are drawn into a small viewport and scaled up (cheap on
+	# the tablet's GPU, and the city is still being generated in the background meanwhile)
+	var scr := get_viewport().get_visible_rect().size
+	var vp := SubViewport.new()
+	vp.size = Vector2i(320, maxi(int(320.0 * scr.y / maxf(scr.x, 1.0)), 120))
+	vp.disable_3d = true
+	vp.transparent_bg = false
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var leak := ColorRect.new()
+	leak.position = Vector2.ZERO
+	leak.size = Vector2(vp.size)
 	_leak = ShaderMaterial.new()
 	_leak.shader = load("res://src/shaders/light_leak.gdshader")
 	_leak.set_shader_parameter("flare_t", INTRO_FLARE)
-	bg.material = _leak
+	leak.material = _leak
+	vp.add_child(leak)
+	_intro.add_child(vp)
+	_leak_vp = vp
+	var bg := TextureRect.new()
+	bg.texture = vp.get_texture()
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
+	bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_intro.add_child(bg)
 	var em := _Emblem.new()
 	em.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -420,6 +438,8 @@ func _ask_new() -> void:
 func _show(v: int) -> void:
 	view = v
 	_intro.visible = v == View.INTRO
+	if _leak_vp != null:
+		_leak_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if v == View.INTRO else SubViewport.UPDATE_DISABLED
 	_load.visible = v == View.LOADING
 	_title.visible = v == View.TITLE
 	if _stage != null:
@@ -440,6 +460,11 @@ func show_loading() -> void:
 		return
 	_veil.color.a = 0.0
 	_show(View.LOADING)
+
+
+## True while the studio intro plays: the boot work that blocks the main thread waits for it.
+func intro_playing() -> bool:
+	return view == View.INTRO and not _intro_done
 
 
 ## The title screen over the live city.
@@ -528,7 +553,7 @@ func _test_shots() -> void:
 	# screenshots through the intro, the loading cards and the title screen, then quit
 	if _t < _shot_next:
 		return
-	_shot_next = _t + (2.2 if view == View.LOADING else (0.9 if view == View.INTRO else 3.0))
+	_shot_next = _t + (2.2 if view == View.LOADING else (0.25 if view == View.INTRO and _intro_t > 3.2 and _intro_t < 5.0 else (0.9 if view == View.INTRO else 3.0)))
 	DirAccess.make_dir_recursive_absolute(_shot_dir)
 	get_viewport().get_texture().get_image().save_png("%s/front_%02d.png" % [_shot_dir, _shot_n])
 	_shot_n += 1
@@ -554,8 +579,8 @@ func _process(dt: float) -> void:
 		View.INTRO:
 			_intro_t += dt
 			_leak.set_shader_parameter("t", _intro_t)
-			(_intro.get_child(1) as _Emblem).t = _intro_t - INTRO_FLARE + 0.15
-			_intro.get_child(1).queue_redraw()
+			(_intro.get_child(2) as _Emblem).t = _intro_t - INTRO_FLARE + 0.15
+			_intro.get_child(2).queue_redraw()
 			if _intro_t > INTRO_END:
 				_end_intro()
 		View.LOADING:

@@ -192,6 +192,9 @@ func _process(_delta: float) -> void:
 	match phase:
 		Phase.BOOT:
 			boot_progress = 0.1
+			# setting the world up blocks the main thread for a moment: not during the studio intro
+			if front != null and front.intro_playing():
+				return
 			if WorkerThreadPool.is_task_completed(_boot_task):
 				WorkerThreadPool.wait_for_task_completion(_boot_task)
 				Game.city = city
