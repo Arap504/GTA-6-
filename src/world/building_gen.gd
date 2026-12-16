@@ -169,10 +169,12 @@ static func _walls(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: Pa
 	return gh
 
 
-## Neon trim: a glowing strip round the top of each tier; on the lower tier of hotels and
-## towers also vertical strips at the corners and art-deco bands between floors. One quad
-## per strip (the props shader lights mode-1 colours at night, also in the far LOD skyline).
+## LED trim: a strip of diodes round the top of each tier (also in the far LOD skyline), plus
+## halos and coloured light on the pavement close up.
 static func _neon(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: PackedVector2Array, yb: float, yt: float, first: bool) -> void:
+	# LED strips: rows of separate diodes (props.gdshader mode 4: UV.y = metres along the strip,
+	# UV2.x = 0..1 across). Only the roofline of each tier; hotels and clubs also get a band over
+	# the ground floor and lit corners.
 	var pm := o.g("props")
 	var col: Color = CityStyle.NEON[bd.neon]
 	PropGen.mat(pm, col, 0.35, 0.0, 4.0)
@@ -180,11 +182,13 @@ static func _neon(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: Pac
 	if gb != null:
 		gb.cur_col = col
 	var n := pl.size()
-	var bands: Array[float] = [yt - 0.55]
-	var deco := bd.kind == CityStyle.K.HOTEL or (bd.h > 30.0 and bd.seed % 3 == 0)
-	if first and deco and o.lod == 0 and yt - yb > 16.0:
-		bands.append(lerpf(yb, yt, 0.36))
-		bands.append(lerpf(yb, yt, 0.68))
+	var fancy := bd.kind == CityStyle.K.HOTEL or bd.kind == CityStyle.K.CLUB
+	var bands: Array[float] = [yt - 0.45]
+	if first and fancy and o.lod == 0 and yt - yb > 10.0:
+		bands.append(yb + 4.6)
+	var keep_lock := pm.uv_lock
+	pm.uv_lock = false
+	var along := 0.0
 	for i in n:
 		var a := pl[i]
 		var b := pl[(i + 1) % n]
@@ -195,39 +199,55 @@ static func _neon(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: Pac
 		var wa := fr.w2(a)
 		var wb := fr.w2(b)
 		var nrm := fr.dir(Vector2(d.y, -d.x) / length)
-		var off := Vector3(nrm.x, 0.0, nrm.z) * 0.14
+		var off := Vector3(nrm.x, 0.0, nrm.z) * 0.12
 		for y in bands:
-			var th := 0.5 if y == bands[0] else 0.3
-			pm.quad(Vector3(wa.x, y - th, wa.y) + off, Vector3(wb.x, y - th, wb.y) + off, Vector3(wb.x, y, wb.y) + off, Vector3(wa.x, y, wa.y) + off,
-				nrm, Vector2(4, 0), Vector2(4, 0), Vector2(4, 0), Vector2(4, 0))
+			var th := 0.32
+			_led(pm, Vector3(wa.x, y - th, wa.y) + off, Vector3(wb.x, y - th, wb.y) + off, Vector3(wb.x, y, wb.y) + off, Vector3(wa.x, y, wa.y) + off,
+				nrm, along, along + length, bd.seed)
 			if gb != null:
-				# soft halo round the tube
-				var hh := 1.5
+				var hh := 1.1
 				var o2 := off * 2.0
 				gb.quad(Vector3(wa.x, y - th - hh, wa.y) + o2, Vector3(wb.x, y - th - hh, wb.y) + o2, Vector3(wb.x, y + hh, wb.y) + o2, Vector3(wa.x, y + hh, wa.y) + o2,
 					nrm, Vector2(0, 0), Vector2(0, 0), Vector2(0, 1), Vector2(0, 1))
+		along += length
 		if first and o.lod == 0 and length > 5.0:
-			# the trim lights the pavement in front of the wall (and streaks on wet ground)
+			# the strip lights the pavement in front of the wall (and streaks on wet ground)
 			var mid := (wa + wb) * 0.5
 			var g0 := Vector3(mid.x, bd.base_y + 0.12, mid.y)
-			PropGen.light_pool(o, g0 + nrm * 3.5, clampf(length * 0.45, 4.0, 10.0), col)
-			PropGen.wet_reflection(o, g0 + nrm * 0.4, minf(yt - yb, 14.0), col, 0.7)
-		if first and o.lod == 0 and bd.h > 22.0 and n <= 8:
-			# vertical strip down the corner at a, facing out along the corner's diagonal
+			PropGen.light_pool(o, g0 + nrm * 3.5, clampf(length * 0.4, 3.5, 8.0), col * 0.8)
+		if first and fancy and o.lod == 0 and bd.h > 22.0 and n <= 8:
+			# vertical LED column down the corner at a, facing out along the corner's diagonal
 			var pa := pl[(i + n - 1) % n]
 			var dp := (a - pa).normalized()
 			var dn := d / length
 			var diag := fr.dir((Vector2(dp.y, -dp.x) + Vector2(dn.y, -dn.x)).normalized())
-			var side := Vector3(-diag.z, 0.0, diag.x) * 0.16
+			var side := Vector3(-diag.z, 0.0, diag.x) * 0.1
 			var c := Vector3(wa.x, 0.0, wa.y) + diag * 0.2
 			var y0 := yb + minf(5.0, (yt - yb) * 0.2)
-			pm.quad(c - side + Vector3(0, y0, 0), c + side + Vector3(0, y0, 0), c + side + Vector3(0, yt - 0.6, 0), c - side + Vector3(0, yt - 0.6, 0),
-				diag, Vector2(4, 0), Vector2(4, 0), Vector2(4, 0), Vector2(4, 0))
+			_led(pm, c - side + Vector3(0, y0, 0), c - side + Vector3(0, yt - 0.6, 0), c + side + Vector3(0, yt - 0.6, 0), c + side + Vector3(0, y0, 0),
+				diag, y0, yt - 0.6, bd.seed)
 			if gb != null:
-				var s2 := side * 8.0
+				var s2 := side * 9.0
 				var c2 := c + diag * 0.15
 				gb.quad(c2 - s2 + Vector3(0, y0, 0), c2 + s2 + Vector3(0, y0, 0), c2 + s2 + Vector3(0, yt - 0.6, 0), c2 - s2 + Vector3(0, yt - 0.6, 0),
 					diag, Vector2(0, 0), Vector2(0, 1), Vector2(0, 1), Vector2(0, 0))
+	pm.uv_lock = keep_lock
+
+
+## One LED strip quad: p0->p1 runs along it (UV.y from s0 to s1 metres); UV2.x goes across it,
+## 0 on the p0-p1 edge and 1 on the p3-p2 edge; UV2.y picks the building's animation.
+static func _led(pm: MeshBuilder, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, nr: Vector3, s0: float, s1: float, seed: int) -> void:
+	var keep := pm.cur_uv2
+	var sf := float(absi(seed) % 251) / 251.0      # UV2.y: the building's effect / phase
+	pm.cur_uv2 = Vector2(0.0, sf)
+	var a := pm.vert(p0, nr, Vector2(4, s0))
+	var b := pm.vert(p1, nr, Vector2(4, s1))
+	pm.cur_uv2 = Vector2(1.0, sf)
+	var c := pm.vert(p2, nr, Vector2(4, s1))
+	var d := pm.vert(p3, nr, Vector2(4, s0))
+	pm.tri_idx(a, b, c, nr)
+	pm.tri_idx(a, c, d, nr)
+	pm.cur_uv2 = keep
 
 
 ## Big LED billboards (ads.gdshader): a screen on the front wall of tall buildings and/or one

@@ -46,7 +46,6 @@ var main: Node
 var _root: Control
 var _stage: LoadingStage
 var _word: _Wordmark
-var _word_group: CanvasGroup
 var _word_fill: ShaderMaterial
 var _word_prev := 0
 var _word_interval := 0.5      # seconds between letters (boot); quicker when a game loads
@@ -169,14 +168,14 @@ func _build_loading() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_load.add_child(bg)
-	_word_group = CanvasGroup.new()
 	_word_fill = ShaderMaterial.new()
 	_word_fill.shader = load("res://src/shaders/redline_fill.gdshader")
-	_word_group.material = _word_fill
-	_load.add_child(_word_group)
 	_word = _Wordmark.new()
 	_word.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_word_group.add_child(_word)
+	# the fill shader paints the glyphs themselves (no screen-texture read: on some GPUs that
+	# showed a stale frame for a moment before the first letter arrived)
+	_word.material = _word_fill
+	_load.add_child(_word)
 	# small print at the bottom: tip, then the spinner, what is loading and the percentage
 	_lbl_tip = _lbl("", 17, Color(1, 1, 1, 0.5), UiTheme.font_body)
 	_lbl_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -748,7 +747,7 @@ class _Logo extends Control:
 
 class _Wordmark extends Control:
 	## REDLINE I on the loading screen: the letters arrive one at a time in a shuffled order,
-	## each dropping into place with a quick fade; the CanvasGroup shader paints them.
+	## each dropping into place with a quick fade; the fill shader (its material) paints them.
 	const WORD := "REDLINE I"
 	var font: Font = load("res://assets/fonts/RussoOne-Regular.ttf")
 	var t := 0.0

@@ -24,7 +24,7 @@ const BRIDGE_TOP := 14.0
 const TUNNEL_X := 296.0
 const TUNNEL_Z_S := -1072.0
 const TUNNEL_Z_N := -1264.0
-const GEN_VERSION := 13
+const GEN_VERSION := 14
 const PORTAL_H := 12.0
 const KEYS_X := -880.0           # Keys Causeway: from the beach boulevard south to Cypress Keys
 const KEYS_Z := 1120.0           # where the causeway lands on the keys
@@ -1688,13 +1688,13 @@ func _vice_style() -> void:
 		var share := 0.0
 		match d:
 			D.BEACH:
-				share = 0.85
-			D.MIDTOWN:
-				share = 0.5
-			D.DOWNTOWN:
 				share = 0.45
-			D.NORTHSIDE, D.WESTBROOK:
+			D.MIDTOWN:
 				share = 0.2
+			D.DOWNTOWN:
+				share = 0.18
+			D.NORTHSIDE, D.WESTBROOK:
+				share = 0.05
 			D.KEYS, D.PALM_MESA:
 				share = 0.0
 			_:
@@ -1703,7 +1703,7 @@ func _vice_style() -> void:
 			var pc: Color = PASTELS[r.randi() % PASTELS.size()]
 			bd.tint = pc.lerp(Color.WHITE, 0.15)
 		var big := bd.h > 11.0
-		if bd.kind == K.HOTEL or bd.kind == K.CLUB:
+		if bd.kind == K.CLUB or (bd.kind == K.HOTEL and d == D.BEACH):
 			share = 1.0
 		if big and r.randf() < share:
 			bd.neon = r.randi() % CityStyle.NEON.size()

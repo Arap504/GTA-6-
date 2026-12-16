@@ -32,5 +32,8 @@ void fragment() {
 	float a = 1.0 - abs(UV.y * 2.0 - 1.0);
 	a = a * a * a;
 	float fade = 1.0 - smoothstep(150.0, 400.0, length(VERTEX));
-	ALBEDO = col * a * night * pat * 0.9 * fade;
+	// fade out where the halo is seen edge-on or right in front of the camera (it would smear
+	// into a beam)
+	fade *= smoothstep(0.3, 0.75, abs(dot(NORMAL, VIEW))) * smoothstep(4.0, 12.0, length(VERTEX));
+	ALBEDO = col * a * night * pat * 0.45 * fade;
 }

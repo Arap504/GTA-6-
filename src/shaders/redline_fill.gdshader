@@ -1,14 +1,13 @@
 shader_type canvas_item;
-// Fill for the REDLINE I wordmark (on a CanvasGroup): the white letters drawn by the group are
+// Fill for the REDLINE I wordmark (material of the control drawing it): the white glyphs are
 // recoloured with flowing red-to-orange heat streaks, brighter at the top of the letters.
 
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform float t = 0.0;
 uniform float top = 0.4;      // screen v of the letters' top and bottom
 uniform float bottom = 0.6;
 
 void fragment() {
-	vec4 c = textureLod(screen_texture, SCREEN_UV, 0.0);
+	vec4 c = COLOR;
 	if (c.a < 0.002) {
 		discard;
 	}
