@@ -13,7 +13,14 @@ var touch_move := Vector2.ZERO  # written by the on-screen stick
 var touch_steer := 0.0
 var touch_throttle := 0.0
 var touch_brake := 0.0
-var context := "foot"           # foot / vehicle / menu
+var air_stick := Vector2.ZERO   # flying: x roll right, y pushed forward (nose down)
+var air_up := 0.0               # flying: collective / throttle up
+var air_down := 0.0             # flying: collective / throttle down
+var yaw := 0.0                  # flying: tail rotor / rudder, -1 left .. 1 right
+var touch_up := 0.0
+var touch_down := 0.0
+var touch_yaw := 0.0
+var context := "foot"           # foot / vehicle / air / menu
 var using_touch := false
 var _held := {}
 var _queued := {}
@@ -65,6 +72,9 @@ func release_all() -> void:
 	touch_steer = 0.0
 	touch_throttle = 0.0
 	touch_brake = 0.0
+	touch_up = 0.0
+	touch_down = 0.0
+	touch_yaw = 0.0
 
 
 const KEYS := {
@@ -127,6 +137,15 @@ func _process(_d: float) -> void:
 		if g.length() > 1.0:
 			tilt = clampf(g.y / 4.5, -1.0, 1.0)
 	steer = clampf(ks + pad.x + touch_steer + tilt, -1.0, 1.0)
+	# flying: WASD / left stick = cyclic or yoke, Shift / Ctrl (triggers) = up / down,
+	# Z / X (bumpers) = tail rotor or rudder
+	var st := k + pad + touch_move
+	air_stick = Vector2(clampf(st.x, -1.0, 1.0), clampf(st.y, -1.0, 1.0))
+	air_up = clampf(touch_up + (1.0 if Input.is_physical_key_pressed(KEY_SHIFT) else 0.0) + maxf(0.0, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)), 0.0, 1.0)
+	air_down = clampf(touch_down + (1.0 if Input.is_physical_key_pressed(KEY_CTRL) else 0.0) + maxf(0.0, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)), 0.0, 1.0)
+	var ky := (1.0 if Input.is_physical_key_pressed(KEY_X) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_Z) else 0.0)
+	ky += (1.0 if Input.is_joy_button_pressed(0, JOY_BUTTON_RIGHT_SHOULDER) else 0.0) - (1.0 if Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER) else 0.0)
+	yaw = clampf(touch_yaw + ky, -1.0, 1.0)
 	for b in [[JOY_BUTTON_A, "jump"], [JOY_BUTTON_Y, "enter"], [JOY_BUTTON_X, "interact"], [JOY_BUTTON_B, "sprint"], [JOY_BUTTON_START, "pause"], [JOY_BUTTON_BACK, "map"]]:
 		var down := Input.is_joy_button_pressed(0, b[0])
 		var name: String = "pad_" + b[1]

@@ -427,7 +427,7 @@ func exit_vehicle() -> void:
 	var v: Vehicle = vehicle
 	if v == null:
 		return
-	if absf(v.fwd_speed) > 7.5 and v.kind != VehicleSpecs.Body.BOAT:
+	if (absf(v.fwd_speed) > 7.5 or (v.is_aircraft() and v.agl > 3.0)) and v.kind != VehicleSpecs.Body.BOAT:
 		eject_from_vehicle(v.linear_velocity)
 		return
 	state = St.SCRIPTED
@@ -541,7 +541,29 @@ func _seq_tick(dt: float) -> void:
 					_seq["start"] = model.transform
 					_seq["phase"] = 2
 					_seq["t"] = 0.0
-					model.play(v.seat_anim(seat), 0.35)
+					var via := v.seat_via(seat)
+					if not via.is_empty():
+						# up the airstair and along the aisle
+						var path: Array[Vector3] = []
+						for p: Vector3 in via:
+							path.append(p)
+						path.append(v.seat_root(seat, model.scale.y).origin)
+						_seq["path"] = path
+						_seq["from"] = model.position
+						_seq["yaw"] = model.transform.basis.orthonormalized().get_euler().y
+						_seq["i"] = 0
+						_seq["phase"] = 4
+						if cam:
+							cam.board_view()
+					else:
+						model.play(v.seat_anim(seat), 0.35)
+			4:
+				if _walk_path(dt, false):
+					model.transform = _seat_xf(v)
+					model.play(v.seat_anim(seat), 0.3)
+					v.set_door(door, false)
+					_seq["phase"] = 3
+					_seq["t"] = 0.0
 			2:
 				var k2 := smoothstep(0.0, 1.0, minf(t / 0.5, 1.0))
 				var start: Transform3D = _seq["start"]
@@ -584,6 +606,30 @@ func _seq_tick(dt: float) -> void:
 					_seq["t"] = 0.0
 					_seq["start"] = model.transform
 					model.play("idle", 0.35)
+					var via2 := v.seat_via(seat)
+					if not via2.is_empty() and t > 0.9:
+						var path2: Array[Vector3] = []
+						for k in range(via2.size() - 1, -1, -1):
+							path2.append(via2[k])
+						path2.append(v.seat_exit(seat))
+						_seq["path"] = path2
+						_seq["from"] = model.position
+						_seq["yaw"] = 0.0
+						_seq["i"] = 0
+						_seq["phase"] = 5
+					elif not via2.is_empty():
+						_seq["phase"] = 1      # wait for the airstair to come down
+						_seq["t"] = t
+			5:
+				if _walk_path(dt, false):
+					var fwd5 := -v.global_basis.z
+					facing = atan2(-fwd5.x, -fwd5.z)
+					var gpos5 := model.global_position
+					_release_vehicle(v)
+					global_position = gpos5 + Vector3(0, 0.05, 0)
+					reset_physics_interpolation()
+					_seq = {}
+					state = St.GROUND
 			2:
 				var k3 := smoothstep(0.0, 1.0, minf(t / 0.45, 1.0))
 				var start2: Transform3D = _seq["start"]
@@ -620,7 +666,7 @@ func _finish_enter(v: Vehicle) -> void:
 	v.start_engine()
 	v.throttle = 0.0
 	v.brake_in = 0.0
-	Controls.context = "vehicle"
+	Controls.context = v.control_context()
 	Controls.release_all()
 	if cam:
 		cam.target = v
@@ -839,6 +885,8 @@ func _apply_vehicle_cam(v: Vehicle) -> void:
 		return
 	var L := v.length()
 	var H := v.model.half_ext.y * 2.0
+	if v.is_aircraft():
+		L = maxf(L, v.model.half_ext.x * 1.3)
 	match veh_cam:
 		0:
 			cam.set_mode(CamRig.Mode.VEHICLE)

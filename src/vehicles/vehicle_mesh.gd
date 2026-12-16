@@ -68,14 +68,14 @@ static func get_model(id: String) -> Model:
 			m = BikeBuilder.build(s)
 		VehicleSpecs.Body.BOAT:
 			m = YachtBuilder.build(s) if s.has("fly") else BoatBuilder.build(s)
+		VehicleSpecs.Body.HELI, VehicleSpecs.Body.PLANE:
+			m = AircraftBuilder.build(s)
 		_:
 			m = _Car.new(s).build()
 	_make_materials(m)
 	m.proxy = _make_proxy(m, false)
 	m.proxy_w = _make_proxy(m, true)
-	var meshes: Array[ArrayMesh] = [m.body, m.steer_mesh, m.wheel_mesh, m.wheel_mesh_rear]
-	for d: Dictionary in m.doors:
-		meshes.append(d["mesh"])
+	var meshes := _all_meshes(m)
 	for am in meshes:
 		if am:
 			for k in am.get_surface_count():
@@ -132,14 +132,23 @@ static func _make_materials(m: Model) -> void:
 		mat.set_shader_parameter("ws_up", m.ws_up)
 		mat.set_shader_parameter("wiper_geo", m.wiper_geo)
 	# bake the materials into every surface so instances need no overrides
-	var meshes: Array[ArrayMesh] = [m.body, m.steer_mesh, m.wheel_mesh, m.wheel_mesh_rear]
-	for d: Dictionary in m.doors:
-		meshes.append(d["mesh"])
-	for am in meshes:
+	for am in _all_meshes(m):
 		if am == null:
 			continue
 		for si in am.get_surface_count():
 			am.surface_set_material(si, m.mat_glass if am.surface_get_name(si) == "glass" else m.mat_body)
+
+
+## Every mesh of the model drawn with the body / glass materials.
+static func _all_meshes(m: Model) -> Array[ArrayMesh]:
+	var meshes: Array[ArrayMesh] = [m.body, m.steer_mesh, m.wheel_mesh, m.wheel_mesh_rear]
+	for d: Dictionary in m.doors:
+		meshes.append(d["mesh"])
+	for sp: Dictionary in m.extra.get("spin", []):
+		meshes.append(sp["mesh"])
+	if m.extra.has("gear_mesh"):
+		meshes.append(m.extra["gear_mesh"])
+	return meshes
 
 
 ## Single mesh for traffic cars that never open their doors: the body, every door in its closed

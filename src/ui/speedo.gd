@@ -21,7 +21,10 @@ func _process(dt: float) -> void:
 	if not ok:
 		return
 	_speed = lerpf(_speed, v.speed_kmh(), minf(1.0, dt * 8.0))
-	_rpm = lerpf(_rpm, v.rpm / maxf(1.0, float(v.spec["redline"])), minf(1.0, dt * 10.0))
+	var r := v.rpm / maxf(1.0, float(v.spec["redline"]))
+	if v.is_aircraft():
+		r = v.lever if v.kind == VehicleSpecs.Body.PLANE else v.spool
+	_rpm = lerpf(_rpm, r, minf(1.0, dt * 10.0))
 	queue_redraw()
 
 
@@ -43,6 +46,9 @@ func _draw() -> void:
 	draw_string(ft, Vector2(20, 84), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 60, UiTheme.TEXT)
 	var tw := ft.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 60).x
 	draw_string(fs, Vector2(28 + tw, 82), tr("KM/H"), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.TEXT_DIM)
+	if v.is_aircraft():
+		_draw_air(w)
+		return
 	var g := "R" if v.gear < 0 else ("N" if v.gear == 0 else str(v.gear))
 	if v.kind == VehicleSpecs.Body.BOAT:
 		g = "R" if v.gear < 0 else "F"
@@ -58,3 +64,23 @@ func _draw() -> void:
 		draw_string(fs, Vector2(w - 150, 84), tr("SIREN"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.DANGER)
 	elif v.lights_on:
 		draw_string(fs, Vector2(w - 150, 84), tr("LIGHTS"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.ACCENT)
+
+
+## Aircraft: altitude above the ground and climb rate instead of the gear, stall warning.
+func _draw_air(w: float) -> void:
+	var ft: Font = UiTheme.font_title
+	var fs: Font = UiTheme.font_semi
+	var alt := str(int(round(v.agl)))
+	var aw := ft.get_string_size(alt, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+	draw_string(ft, Vector2(w - 24 - aw, 70), alt, HORIZONTAL_ALIGNMENT_LEFT, -1, 34, UiTheme.TEXT)
+	draw_string(fs, Vector2(w - 92, 88), tr("ALT M"), HORIZONTAL_ALIGNMENT_RIGHT, 68, 14, UiTheme.TEXT_DIM)
+	var vy := v.linear_velocity.y
+	var arrow := "▲" if vy > 0.8 else ("▼" if vy < -0.8 else "•")
+	draw_string(fs, Vector2(w - 116, 70), arrow, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.ACCENT if vy > -4.0 else UiTheme.DANGER)
+	var hp := clampf(v.health / 1000.0, 0.0, 1.0)
+	draw_rect(Rect2(20, 100, w - 104, 5), Color(1, 1, 1, 0.12))
+	draw_rect(Rect2(20, 100, (w - 104) * hp, 5), Color(0.36, 0.86, 0.46).lerp(UiTheme.DANGER, 1.0 - hp))
+	if v.stalling and fmod(Time.get_ticks_msec() * 0.002, 1.0) < 0.6:
+		draw_string(fs, Vector2(w - 150, 40), tr("STALL"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.DANGER)
+	elif v.kind == VehicleSpecs.Body.HELI and v.spool < 0.95 and v.engine_on:
+		draw_string(fs, Vector2(w - 170, 40), tr("ROTOR %d%%") % int(v.spool * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiTheme.ACCENT2)

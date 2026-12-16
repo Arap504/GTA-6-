@@ -6,6 +6,9 @@ extends Node3D
 ##   drive [rev] veh=id weather=n         scripted driving test (rev: revs against the brakes);
 ##                                        a boat id starts on its berth's pier and boards it first
 ##   boardtest | wake [offshore]          boats: walk on and off again | wake and spray film
+##   fly [runway] veh=vireo|linnet|corsa  aircraft: board on the apron (or on the runway), take off,
+##                                        fly a circuit, come back down
+##   view veh=id                          turntable screenshots of a vehicle model
 ##   out=dir                              screenshot folder
 
 signal world_ready
@@ -60,6 +63,7 @@ var _drive_test := false
 var interiors: InteriorManager
 var garage: Garage
 var marina: Marina
+var airfield: Airfield
 var map: MapData
 var gps: Gps
 var services: Services
@@ -346,6 +350,9 @@ func _place_player() -> void:
 		marina = Marina.new()
 		add_child(marina)
 		marina.setup(city)
+		airfield = Airfield.new()
+		add_child(airfield)
+		airfield.setup(city)
 		interiors = InteriorManager.new()
 		add_child(interiors)
 		interiors.setup(self)
@@ -394,6 +401,22 @@ func _start_ai() -> void:
 ## Starter vehicles parked along the kerb near the spawn point, plus a boat at the marina.
 func _spawn_demo_vehicles() -> void:
 	var ids := ["velo", "vantor", "terra", "vela", "police", "pico", "kestrel", "ridge", "cab"]
+	if _test_veh != "" and VehicleSpecs.is_aircraft(_test_veh):
+		airfield.activate_now()
+		var av := airfield.nearest(Airfield.CENTER, _test_veh)
+		if av == null:
+			av = vehicles.spawn(_test_veh, Vector3(1760, CityData.BASE_H + 0.2, 881), -PI * 0.5)
+		if _args_has("runway"):
+			# straight onto the runway threshold, facing down its length (south)
+			av.place(Vector3(1864.0, CityData.BASE_H + 0.1, 625.0), PI)
+		var ex := av.global_transform * av.seat_exit(0)
+		var away := (ex - av.global_position)
+		away.y = 0.0
+		var stand := ex + away.normalized() * 2.0
+		stand.y = CityData.BASE_H + 0.3
+		player.teleport(stand, atan2(away.x, away.z))
+		streamer.focus = stand
+		return
 	if _test_veh != "" and _test_veh != "marlin":
 		ids.erase(_test_veh)
 		ids.insert(0, _test_veh)
@@ -1004,6 +1027,79 @@ func _tap(action: String) -> void:
 	get_tree().create_timer(0.05).timeout.connect(Controls.release.bind(action))
 
 
+## Aircraft: climb in, start up, take off, a turn, come back down; chase-cam screenshots.
+func _fly_test(v: Vehicle, dt: float) -> void:
+	Controls.touch_up = 0.0
+	Controls.touch_down = 0.0
+	Controls.touch_yaw = 0.0
+	Controls.touch_move = Vector2.ZERO
+	if player.state != Player.St.VEHICLE and not _ev.has("seated"):
+		_board_shots(_auto_t)
+		if _auto_t > 25.0:
+			printerr("fly test: never got in")
+			get_tree().quit()
+		return
+	if v == null:
+		_board_shots(_auto_t)
+		if _auto_t > float(_ev.get("seated", 0.0)) + 70.0:
+			get_tree().quit()
+		return
+	if not _ev.has("seated"):
+		_ev["seated"] = _auto_t
+		_auto_shots = 0
+	var t := _auto_t - float(_ev["seated"])
+	var stick := Vector2.ZERO
+	if v.kind == VehicleSpecs.Body.HELI:
+		if t > 6.0 and t < 12.0:
+			Controls.touch_up = 1.0
+		elif t >= 12.0 and t < 20.0:
+			stick.y = 0.85
+			Controls.touch_up = 0.25
+		elif t >= 20.0 and t < 25.0:
+			stick = Vector2(0.75, 0.6)
+		elif t >= 25.0 and t < 29.0:
+			stick.y = -0.6
+			Controls.touch_yaw = -0.6
+		elif t >= 29.0 and t < 44.0:
+			Controls.touch_down = 1.0
+	else:
+		var vr := 32.0 if v.vid == "linnet" else 56.0
+		var spd := v.linear_velocity.length()
+		if t > 1.0 and t < 4.0:
+			Controls.touch_up = 1.0
+		if v.airborne == false and spd > vr and t < 40.0:
+			stick.y = -0.7
+		elif v._flying and t < 40.0:
+			if v.agl < 80.0 and not _ev.has("level"):
+				stick.y = -0.25
+			else:
+				_ev["level"] = true
+				if not _ev.has("turn_at"):
+					_ev["turn_at"] = t
+				var tt := t - float(_ev["turn_at"])
+				if tt < 5.0:
+					stick.x = 0.7
+				elif tt > 9.0 and tt < 11.0:
+					Controls.touch_down = 1.0
+				elif tt > 11.0:
+					stick.y = 0.25 if v.agl > 40.0 else -0.1
+	Controls.touch_move = stick
+	_test_log_t -= dt
+	if _test_log_t <= 0.0:
+		_test_log_t = 0.5
+		printerr("t %.1f %s pos %s spd %.0f km/h agl %.1f vy %.1f spool %.2f lever %.2f fly %s stall %s gear %.2f hp %.0f pitch %.1f bank %.1f" % [t, v.vid, v.global_position, v.speed_kmh(), v.agl, v.linear_velocity.y, v.spool, v.lever, v._flying, v.stalling, v.gear_t, v.health, rad_to_deg(asin(clampf(-v.global_basis.z.y, -1, 1))), rad_to_deg(atan2(-v.global_basis.x.y, v.global_basis.y.y))])
+	var every := 3.0
+	if t >= 1.0 + _auto_shots * every and _auto_shots < 16:
+		DirAccess.make_dir_recursive_absolute(_out_dir)
+		var path := "%s/fly_%02d.png" % [_out_dir, _auto_shots]
+		get_viewport().get_texture().get_image().save_png(path)
+		printerr("saved ", path)
+		_auto_shots += 1
+	if t > 48.0 or v.wrecked:
+		printerr("fly test done wrecked=%s" % v.wrecked)
+		get_tree().quit()
+
+
 func _auto_drive(dt: float) -> void:
 	_auto_t += dt
 	var t := _auto_t
@@ -1013,6 +1109,9 @@ func _auto_drive(dt: float) -> void:
 	Controls.touch_steer = 0.0
 	if player.vehicle == null and _once("enter", 1.0):
 		_tap("enter")
+	if _args_has("fly"):
+		_fly_test(v, dt)
+		return
 	if v and v.kind == VehicleSpecs.Body.BOAT:
 		# boats: the walk on board takes a while; the test clock starts at the helm
 		if player.state != Player.St.VEHICLE and not _ev.has("seated"):

@@ -4,7 +4,7 @@ extends RefCounted
 ## body-shape parameters for the procedural model builder and gameplay data (price, class).
 ## All makes and models are fictional.
 
-enum Body { CAR, BUS, TRUCK, BIKE, BOAT }
+enum Body { CAR, BUS, TRUCK, BIKE, BOAT, HELI, PLANE }
 enum Drive { FWD, RWD, AWD }
 
 # Shared defaults; each spec overrides what it needs.
@@ -140,6 +140,26 @@ const SPECS := {
 		"doors": 0, "seats": 4, "L": 15.9, "W": 4.5, "H": 5.0, "mass": 24000.0, "power": 820.0, "idle": 600.0,
 		"redline": 2500.0, "hip": 0.95, "engine": "diesel", "fly": true, "buoy_d": 0.5, "yaw_damp": 10.0,
 		"paint2": Color(0.94, 0.94, 0.93), "paints": [Color(0.95, 0.95, 0.94), Color(0.04, 0.09, 0.2), Color(0.2, 0.22, 0.25), Color(0.62, 0.64, 0.66)]},
+	# aircraft: "power" drives the rotor / propeller (kW), "thrust" is the static thrust (N), wing
+	# area "wing_s" (m2), lift slope "cla" (per rad) from "cl0" up to the stall angle "stall" (deg),
+	# drag "cd0" + "k" CL2; "vmax" (km/h) is what the dealer lists
+	"vireo": {"name": "Aerivo H4 Vireo", "class": "Aircraft", "brand": "Aerivo", "price": 985000, "body": Body.HELI,
+		"doors": 2, "seats": 2, "L": 9.9, "W": 2.3, "H": 3.3, "mass": 1650.0, "power": 480.0, "idle": 0.0,
+		"redline": 1.0, "engine": "rotor", "vmax": 235.0, "cda": 3.0, "grip": 1.4, "brake": 1.6, "steer": 0.0,
+		"freq": 2.4, "damp": 0.55, "travel": 0.09, "arb": 0.0, "hip": 0.9,
+		"paint2": Color(0.1, 0.1, 0.11), "paints": [Color(0.92, 0.92, 0.93), Color(0.05, 0.12, 0.3), Color(0.62, 0.05, 0.06), Color(0.12, 0.13, 0.14), Color(0.95, 0.62, 0.08)]},
+	"linnet": {"name": "Aerivo P2 Linnet", "class": "Aircraft", "brand": "Aerivo", "price": 420000, "body": Body.PLANE,
+		"doors": 2, "seats": 3, "L": 8.3, "W": 11.0, "H": 2.9, "mass": 1100.0, "power": 135.0, "thrust": 3300.0,
+		"idle": 0.0, "redline": 1.0, "engine": "prop", "vmax": 235.0, "wing_s": 16.2, "cl0": 0.32, "cla": 5.0,
+		"stall": 15.0, "cd0": 0.034, "k": 0.055, "grip": 1.0, "brake": 0.5, "steer": 32.0, "freq": 1.7,
+		"damp": 0.5, "travel": 0.14, "arb": 0.0, "hip": 0.9,
+		"paint2": Color(0.62, 0.05, 0.06), "paints": [Color(0.95, 0.95, 0.94), Color(0.93, 0.9, 0.82)]},
+	"corsa": {"name": "Aerivo J7 Corsa", "class": "Aircraft", "brand": "Aerivo", "price": 6800000, "body": Body.PLANE,
+		"doors": 1, "seats": 2, "L": 16.6, "W": 15.6, "H": 4.9, "mass": 8400.0, "power": 0.0, "thrust": 30000.0,
+		"jet": true, "idle": 0.0, "redline": 1.0, "engine": "jet", "vmax": 780.0, "wing_s": 31.0, "cl0": 0.45,
+		"cla": 5.2, "stall": 16.0, "cd0": 0.022, "k": 0.045, "grip": 1.0, "brake": 0.9, "steer": 40.0,
+		"freq": 1.5, "damp": 0.5, "travel": 0.2, "arb": 0.0, "hip": 0.9,
+		"paint2": Color(0.08, 0.12, 0.22), "paints": [Color(0.95, 0.95, 0.95), Color(0.78, 0.79, 0.8)]},
 }
 
 const COLORS := [
@@ -171,12 +191,19 @@ static func get_spec(id: String) -> Dictionary:
 	return s
 
 
+static func is_aircraft(id: String) -> bool:
+	var b := int(get_spec(id)["body"])
+	return b == Body.HELI or b == Body.PLANE
+
+
 static func ids() -> PackedStringArray:
 	return PackedStringArray(SPECS.keys())
 
 
 static func top_speed_kmh(id: String) -> float:
 	var s := get_spec(id)
+	if s.has("vmax"):
+		return float(s["vmax"])
 	if int(s["body"]) == Body.BOAT:
 		# thrust power 0.62 P against the hull drag of Vehicle._boat_forces
 		var pb: float = s["power"] * 1000.0 * 0.62

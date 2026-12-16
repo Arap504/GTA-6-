@@ -12,24 +12,29 @@ const DEFS := [
 	["sprint", Vector2(0.845, 0.8), 58.0, "footprints", "foot", true, 0, ""],
 	["attack", Vector2(0.735, 0.86), 40.0, "zap", "foot", false, 0, ""],
 	["interact", Vector2(0.815, 0.57), 42.0, "hand", "foot,vehicle", false, 0, ""],
-	["enter", Vector2(0.94, 0.4), 42.0, "car", "foot,vehicle", false, 0, ""],
+	["enter", Vector2(0.94, 0.4), 42.0, "car", "foot,vehicle,air", false, 0, ""],
 	["accel", Vector2(0.93, 0.76), 66.0, "arrow-up", "vehicle", true, 1, "GAS"],
 	["brake", Vector2(0.8, 0.81), 58.0, "arrow-down", "vehicle", true, 1, "BRAKE"],
 	["handbrake", Vector2(0.685, 0.86), 38.0, "", "vehicle", true, 0, "HB"],
 	["horn", Vector2(0.7, 0.68), 34.0, "volume-2", "vehicle", true, 0, ""],
-	["lights", Vector2(0.94, 0.27), 30.0, "lightbulb", "vehicle", false, 0, ""],
-	["camera", Vector2(0.875, 0.27), 30.0, "eye", "vehicle", false, 0, ""],
+	["lights", Vector2(0.94, 0.27), 30.0, "lightbulb", "vehicle,air", false, 0, ""],
+	["camera", Vector2(0.875, 0.27), 30.0, "eye", "vehicle,air", false, 0, ""],
+	["air_up", Vector2(0.93, 0.72), 62.0, "arrow-up", "air", true, 1, "UP"],
+	["air_down", Vector2(0.82, 0.8), 56.0, "arrow-down", "air", true, 1, "DOWN"],
+	["yaw_l", Vector2(0.62, 0.88), 40.0, "rotate-ccw", "air", true, 0, ""],
+	["yaw_r", Vector2(0.715, 0.88), 40.0, "rotate-cw", "air", true, 0, ""],
 	["steer_l", Vector2(0.08, 0.8), 52.0, "chevron-left", "steer_buttons", true, 0, ""],
 	["steer_r", Vector2(0.22, 0.8), 52.0, "chevron-right", "steer_buttons", true, 0, ""],
-	["map", Vector2(0.845, 0.2), 30.0, "map", "foot,vehicle", false, 0, ""],
-	["phone", Vector2(0.905, 0.2), 30.0, "smartphone", "foot,vehicle", false, 0, ""],
-	["pause", Vector2(0.965, 0.2), 30.0, "pause", "foot,vehicle", false, 0, ""],
+	["map", Vector2(0.845, 0.2), 30.0, "map", "foot,vehicle,air", false, 0, ""],
+	["phone", Vector2(0.905, 0.2), 30.0, "smartphone", "foot,vehicle,air", false, 0, ""],
+	["pause", Vector2(0.965, 0.2), 30.0, "pause", "foot,vehicle,air", false, 0, ""],
 ]
 const STICK_R := 74.0
 ## Names shown on the buttons while the layout is being edited.
 const ACTION_NAMES := {"jump": "Jump", "sprint": "Sprint", "attack": "Attack", "interact": "Interact", "enter": "Enter / exit",
 	"accel": "Gas", "brake": "Brake", "handbrake": "Handbrake", "horn": "Horn", "lights": "Lights", "camera": "Camera",
-	"steer_l": "Steer left", "steer_r": "Steer right", "map": "Map", "phone": "Phone", "pause": "Pause", "stick": "Move"}
+	"steer_l": "Steer left", "steer_r": "Steer right", "map": "Map", "phone": "Phone", "pause": "Pause", "stick": "Move",
+	"air_up": "Climb / throttle up", "air_down": "Descend / throttle down", "yaw_l": "Yaw left", "yaw_r": "Yaw right"}
 
 class W:
 	extends RefCounted
@@ -123,6 +128,13 @@ func set_available(action: String, on: bool, icon := "") -> void:
 				if t != w.icon:
 					w.icon = t
 					queue_redraw()
+
+
+func set_label(action: String, label: String) -> void:
+	for w in widgets:
+		if w.action == action and w.label != label:
+			w.label = label
+			queue_redraw()
 
 
 func _scale() -> float:
@@ -247,6 +259,14 @@ func _apply_axis(w: W, on: bool) -> void:
 			Controls.touch_steer = -1.0 if on else 0.0
 		"steer_r":
 			Controls.touch_steer = 1.0 if on else 0.0
+		"air_up":
+			Controls.touch_up = 1.0 if on else 0.0
+		"air_down":
+			Controls.touch_down = 1.0 if on else 0.0
+		"yaw_l":
+			Controls.touch_yaw = -1.0 if on else 0.0
+		"yaw_r":
+			Controls.touch_yaw = 1.0 if on else 0.0
 
 
 func _process(delta: float) -> void:
@@ -283,7 +303,7 @@ func _draw() -> void:
 		draw_circle(_stick_base, r, Color(0, 0, 0, 0.22 * a))
 		draw_arc(_stick_base, r, 0.0, TAU, 48, Color(1, 1, 1, 0.35 * a), 2.0 * s, true)
 		draw_circle(_stick_pos, r * 0.42, Color(1, 1, 1, 0.55 * a))
-	elif not editing and Controls.using_touch and (Controls.context == "foot" or (Controls.context == "vehicle" and Settings.steering_mode == 0)):
+	elif not editing and Controls.using_touch and (Controls.context == "foot" or Controls.context == "air" or (Controls.context == "vehicle" and Settings.steering_mode == 0)):
 		var hint := Vector2(size.x * 0.13, size.y * 0.78)
 		draw_arc(hint, STICK_R * s, 0.0, TAU, 48, Color(1, 1, 1, 0.12 * a), 2.0 * s, true)
 		draw_circle(hint, STICK_R * s * 0.4, Color(1, 1, 1, 0.1 * a))

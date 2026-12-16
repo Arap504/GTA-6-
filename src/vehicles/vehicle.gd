@@ -21,6 +21,8 @@ const L_PROP := 16
 const RAY_MASK := 1
 const BIKE := VehicleSpecs.Body.BIKE
 const BOAT := VehicleSpecs.Body.BOAT
+const HELI := VehicleSpecs.Body.HELI
+const PLANE := VehicleSpecs.Body.PLANE
 const FLIP := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))
 
 
@@ -165,6 +167,33 @@ var _wake: BoatWake             # boats the player drives: foam trail on the wat
 var _bow_fx: Array[GPUParticles3D] = []
 var _slam := 0.0                # boats: bow slamming into a wave (spray burst), decays
 var _head: SpotLight3D
+# --- aircraft
+var air := false                 # helicopter or plane
+var air_stick := Vector2.ZERO    # x roll right, y pushed forward (nose down)
+var air_up := 0.0                # collective up / throttle up
+var air_down := 0.0              # collective down / throttle down (and wheel brakes when idle)
+var air_yaw := 0.0               # tail rotor / rudder: -1 left .. 1 right
+var lever := 0.0                 # planes: throttle lever 0..1
+var spool := 0.0                 # rotor / propeller / turbine speed 0..1
+var agl := 0.0                   # height above the ground below
+var stalling := false
+var gear_t := 1.0                # retracting gear: 1 down .. 0 up
+var _flying := false             # planes: left the ground (flight control laws)
+var _gnd_t := 0.0
+var _vs_cmd := 0.0
+var _prev_vdir := Vector3.ZERO
+var _wing_s := 16.0
+var _cl0 := 0.3
+var _cla := 5.0
+var _stall := 0.26
+var _cd0 := 0.03
+var _k_ind := 0.05
+var _thrust := 3000.0
+var _q_ref := 600.0
+var _spin: Array = []            # [pivot, axis, speed, blades, blur, angle]
+var _gear_mi: MeshInstance3D
+var _air_audio: AircraftAudio
+var _agl_t := 0.0
 var _wet_mi: MeshInstance3D
 var _flip_t := 0.0
 var _lean := 0.0
@@ -256,6 +285,9 @@ func _physics_setup() -> void:
 		_rest = model.extra["rest"]
 		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		return
+	air = kind == HELI or kind == PLANE
+	if air:
+		_air_setup()
 	var omega := TAU * float(spec["freq"])
 	var zeta: float = spec["damp"]
 	var zf_ax := 1e9
@@ -313,6 +345,37 @@ func _physics_setup() -> void:
 				break
 
 
+func _air_setup() -> void:
+	# the engine's default damping would act as a huge drag at flying speeds: the flight model
+	# does all of it
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	linear_damp = 0.0
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp = 0.05
+	_wing_s = float(spec.get("wing_s", 16.0))
+	_cl0 = float(spec.get("cl0", 0.3))
+	_cla = float(spec.get("cla", 5.0))
+	_stall = deg_to_rad(float(spec.get("stall", 15.0)))
+	_cd0 = float(spec.get("cd0", 0.03))
+	_k_ind = float(spec.get("k", 0.05))
+	_thrust = float(spec.get("thrust", 3000.0))
+	# dynamic pressure at 1.3x the stall speed: the controls have full authority from there up
+	var cl_max := _cl0 + _cla * _stall
+	_q_ref = mass * G / (_wing_s * cl_max) * 1.69
+	_brake_max = mass * G * 0.6 * float(spec["brake"])
+	_hb_force = mass * G * 0.3
+
+
+## Helicopter or plane (flight controls, "air" control context).
+func is_aircraft() -> bool:
+	return air
+
+
+## The touch / key layout the driver of this vehicle uses.
+func control_context() -> String:
+	return "air" if air else "vehicle"
+
+
 func _visual_setup() -> void:
 	visual = Node3D.new()
 	visual.name = "Visual"
@@ -350,6 +413,28 @@ func _visual_setup() -> void:
 			w.mesh.basis = FLIP
 		w.node.add_child(w.mesh)
 		parts.append(w.mesh)
+	for sp: Dictionary in model.extra.get("spin", []):
+		var piv := Node3D.new()
+		piv.position = sp["pos"]
+		visual.add_child(piv)
+		var bl := MeshInstance3D.new()
+		bl.mesh = sp["mesh"]
+		piv.add_child(bl)
+		parts.append(bl)
+		var bz := MeshInstance3D.new()
+		bz.mesh = sp["blur"]
+		bz.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bz.visibility_range_end = 260.0
+		bz.visible = false
+		piv.add_child(bz)
+		_spin.append([piv, sp["axis"], float(sp["speed"]), bl, bz, randf() * TAU])
+	if model.extra.has("gear_mesh"):
+		_gear_mi = MeshInstance3D.new()
+		_gear_mi.mesh = model.extra["gear_mesh"]
+		_gear_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_gear_mi.visibility_range_end = 220.0
+		visual.add_child(_gear_mi)
+		parts.append(_gear_mi)
 	_wet_mi = _make_wet_reflections()
 	cockpit_eye = model.eye
 	body_mi.visibility_range_end = 340.0
@@ -367,7 +452,7 @@ func _visual_setup() -> void:
 
 ## Reflections of the head and tail lights on wet roads (wet_reflection.gdshader).
 func _make_wet_reflections() -> MeshInstance3D:
-	if kind == BOAT or wheels.is_empty() or (model.head_pos.is_empty() and model.tail_pos.is_empty()):
+	if kind == BOAT or air or wheels.is_empty() or (model.head_pos.is_empty() and model.tail_pos.is_empty()):
 		return null
 	var gy: float = wheels[0].pos.y - wheels[0].r + 0.03
 	var mb := MeshBuilder.new()
@@ -422,6 +507,11 @@ func seat_anim(i: int) -> String:
 
 func seat_door(i: int) -> int:
 	return int((model.seats[clampi(i, 0, model.seats.size() - 1)] as Dictionary)["door"])
+
+
+## Waypoints (vehicle local) walked from the door to seat `i` (a jet's airstair and aisle).
+func seat_via(i: int) -> Array:
+	return (model.seats[clampi(i, 0, model.seats.size() - 1)] as Dictionary).get("via", [])
 
 
 func seat_exit(i: int) -> Vector3:
@@ -500,7 +590,8 @@ func start_engine() -> void:
 	if not engine_on:
 		engine_on = true
 		rpm = _idle * 1.4
-		Audio.play_at("engine_start", global_position, 0.7)
+		if not air:
+			Audio.play_at("engine_start", global_position, 0.7)
 
 
 func stop_engine() -> void:
@@ -525,6 +616,9 @@ func _update_engine_audio(dt: float) -> void:
 				var r := 85.0 if have else 60.0
 				if cam.global_position.distance_squared_to(global_position) < r * r and (have or EngineAudio.others < EngineAudio.MAX_OTHERS):
 					mode = 1
+	if air:
+		_update_air_audio(dt, mode)
+		return
 	if _engine_audio:
 		var cur := 1 if _engine_audio.positional else 2
 		if (mode != 0 and mode != cur) or (mode == 0 and _engine_audio.silent()):
@@ -537,6 +631,25 @@ func _update_engine_audio(dt: float) -> void:
 		_engine_audio.position = _engine_pos()
 		add_child(_engine_audio)
 	_engine_audio.update(dt, mode != 0)
+
+
+func _update_air_audio(dt: float, mode: int) -> void:
+	if mode == 0 and spool > 0.02 and not wrecked:
+		mode = 1 if not is_player else 2
+		var cam := get_viewport().get_camera_3d()
+		if cam and cam.global_position.distance_squared_to(global_position) > 250.0 * 250.0:
+			mode = 0
+	if _air_audio:
+		var cur := 1 if _air_audio.positional else 2
+		if (mode != 0 and mode != cur) or (mode == 0 and _air_audio.silent()):
+			_air_audio.queue_free()
+			_air_audio = null
+	if _air_audio == null:
+		if mode == 0:
+			return
+		_air_audio = AircraftAudio.new(self, mode == 1)
+		add_child(_air_audio)
+	_air_audio.update(dt, mode != 0)
 
 
 ## Smoke from the exhaust while the engine revs against the brakes.
@@ -562,6 +675,8 @@ func _update_exhaust() -> void:
 
 
 func speed_kmh() -> float:
+	if air:
+		return linear_velocity.length() * 3.6
 	return absf(fwd_speed) * 3.6
 
 
@@ -592,11 +707,19 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	if kind == BOAT:
 		_boat_forces(st, dt, xf, lv, av, com_g)
 		return
-	_drivetrain(dt)
+	if air:
+		_air_controls(dt)
+	else:
+		_drivetrain(dt)
 	_steering(dt, lv, b)
 	var space := st.get_space_state()
 	var grounded := 0
 	for w in wheels:
+		if gear_t < 0.6:
+			w.grounded = false
+			w.comp = 0.0
+			w.fz = 0.0
+			continue
 		var mount := xf * Vector3(w.pos.x, w.mount_y, w.pos.z)
 		_ray.from = mount
 		_ray.to = mount - up * (w.travel + w.r)
@@ -698,6 +821,10 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		elif bf > 0.0 and handbrake and w.rear:
 			sv *= 0.2
 		w.spin_v = sv
+	if air:
+		_flight(st, dt, xf, lv, av, grounded)
+		_water_drag(st, xf, lv, av, com_g)
+		return
 	# --- aero
 	var spd := lv.length()
 	if spd > 0.5:
@@ -817,8 +944,262 @@ func _drivetrain(dt: float) -> void:
 	load_k = eff_thr
 
 
+# ================================================================== flight
+## Aircraft: throttle lever / rotor speed, wheel brakes, nose-wheel steering from the inputs.
+func _air_controls(dt: float) -> void:
+	revving = false
+	drive_force = 0.0
+	load_k = 0.0
+	var live := driver != null and not wrecked and not hold
+	var run := engine_on and not wrecked
+	if kind == HELI:
+		# the rotor winds up slowly after the start and runs down when the engine stops
+		spool = move_toward(spool, 1.0 if run else 0.0, dt * (0.2 if run else 0.09))
+		brake_force = _brake_max     # skids
+		handbrake = false
+		load_k = clampf(0.35 + air_up * 0.65 - air_down * 0.25, 0.0, 1.0) if live else 0.0
+		rpm = spool
+		steer_in = 0.0
+		return
+	if live:
+		lever = clampf(lever + (air_up - air_down) * dt * 0.55, 0.0, 1.0)
+	elif driver == null:
+		lever = 0.0
+	var jet := bool(spec.get("jet", false))
+	var want := ((0.06 if jet else 0.12) + (0.94 if jet else 0.88) * lever) if run else 0.0
+	spool = move_toward(spool, want, dt * ((0.28 if jet else 0.9) if want > spool else (0.35 if jet else 1.2)))
+	rpm = spool
+	load_k = lever if run else 0.0
+	var on_ground := false
+	for w in wheels:
+		if w.grounded:
+			on_ground = true
+	if live:
+		steer_in = clampf((air_stick.x if on_ground else 0.0) + air_yaw, -1.0, 1.0)
+		var brk := air_down if lever <= 0.001 else 0.0
+		brake_force = brk * _brake_max
+		handbrake = false
+		if absf(fwd_speed) < 0.6 and lever <= 0.001 and air_up < 0.05:
+			brake_force = _brake_max * 0.6   # parking brake while idling
+	else:
+		steer_in = 0.0
+		brake_force = _brake_max * (0.8 if driver == null or hold else 0.0)
+		handbrake = absf(fwd_speed) < 2.0
+
+
+## Lift, drag, thrust and the stability / control laws of a helicopter or plane.
+func _flight(st: PhysicsDirectBodyState3D, dt: float, xf: Transform3D, lv: Vector3, av: Vector3, grounded: int) -> void:
+	var b := xf.basis
+	var inertia := st.inverse_inertia_tensor.inverse()
+	if grounded > 0:
+		_gnd_t = 0.0
+	else:
+		_gnd_t += dt
+	if kind == HELI:
+		_heli_flight(st, dt, b, lv, av, grounded, inertia)
+	else:
+		_plane_flight(st, dt, b, lv, av, grounded, inertia)
+	airborne = grounded == 0
+
+
+func _heli_flight(st: PhysicsDirectBodyState3D, dt: float, b: Basis, lv: Vector3, av: Vector3, grounded: int, inertia: Basis) -> void:
+	var up := b.y
+	var fwd := -b.z
+	var live := driver != null and engine_on and not wrecked and not hold
+	var lift_k := smoothstep(0.5, 0.95, spool)
+	var on_ground := grounded >= 2
+	# collective: climb / descend at a commanded rate, hover hands-off
+	var vs_t := 0.0
+	if live:
+		vs_t = air_up * 7.5 - air_down * 6.0
+		if agl < 10.0 and vs_t < 0.0:
+			vs_t = maxf(vs_t, -1.2 - agl * 0.55)     # cushion the touchdown
+	_vs_cmd = move_toward(_vs_cmd, vs_t, dt * 7.0)
+	var thrust := 0.0
+	if live:
+		var tilt := maxf(up.y, 0.35)
+		var need := mass * (G + clampf((_vs_cmd - lv.y) * 2.4, -G * 0.85, G * 1.3)) / tilt
+		if on_ground and air_up < 0.05:
+			need = minf(need, mass * G * 0.5)        # settled on the skids
+		thrust = clampf(need, 0.0, mass * G * 2.2) * lift_k
+	elif spool > 0.3 and not on_ground:
+		thrust = mass * G * 0.55 * spool               # rotor still turning: a soft autorotation
+	if thrust > 0.0:
+		st.apply_central_force(up * thrust)
+	# attitude: the stick tilts the rotor disc (pitch forward / back, roll); hands-off it levels
+	var pitch_t := -air_stick.y * 0.42 if live else 0.0
+	var roll_t := air_stick.x * 0.45 if live else 0.0
+	var fh := Vector3(fwd.x, 0.0, fwd.z)
+	if fh.length_squared() < 0.01:
+		fh = Vector3(-b.y.x, 0.0, -b.y.z)
+	var heading := atan2(-fh.x, -fh.z)
+	var want := Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, pitch_t) * Basis(Vector3.BACK, -roll_t)
+	var e := up.cross(want.y)
+	var w_tilt := av - up * av.dot(up)
+	var auth := lift_k * (clampf(thrust / (mass * G), 0.0, 1.0) if on_ground else 1.0)
+	var acc := (e * 10.0 - w_tilt * 5.5) * auth
+	# yaw: tail rotor rate command, the fin turns the nose into the airflow at speed
+	var spd := lv.length()
+	var side_v := lv.dot(b.x)
+	var r_cmd := 0.0
+	if live:
+		r_cmd = -air_yaw * 1.3
+	r_cmd -= clampf(side_v * 0.06, -1.0, 1.0) * clampf((spd - 4.0) / 14.0, 0.0, 1.0)
+	acc += up * ((r_cmd - av.dot(up)) * 4.5 * maxf(lift_k, 0.15 if not on_ground else 0.0))
+	st.apply_torque(inertia * acc)
+	# body drag
+	if spd > 0.3:
+		st.apply_central_force(-lv * (spd * 0.5 * RHO * _cda))
+	# gusts in a storm
+	if Game.wenv and not on_ground:
+		var wind: float = float(Game.wenv.wind_strength)
+		if wind > 0.4:
+			var tt := Time.get_ticks_msec() * 0.001
+			st.apply_central_force(Vector3(sin(tt * 0.9), sin(tt * 1.7) * 0.4, cos(tt * 0.7)) * mass * (wind - 0.4) * 1.6)
+
+
+func _plane_flight(st: PhysicsDirectBodyState3D, dt: float, b: Basis, lv: Vector3, av: Vector3, grounded: int, inertia: Basis) -> void:
+	var right := b.x
+	var up := b.y
+	var fwd := -b.z
+	var live := driver != null and not wrecked and not hold
+	var jet := bool(spec.get("jet", false))
+	var spd := lv.length()
+	var u := lv.dot(fwd)
+	var qd := 0.5 * RHO * spd * spd
+	var alpha := atan2(-lv.dot(up), maxf(u, 0.5))
+	var beta := atan2(lv.dot(right), maxf(absf(u), 2.0))
+	# --- thrust
+	var thr := 0.0
+	if engine_on and not wrecked:
+		if jet:
+			thr = _thrust * spool * (1.0 - 0.3 * clampf(spd / 240.0, 0.0, 1.0))
+		else:
+			thr = minf(_thrust, float(spec["power"]) * 1000.0 * 0.8 / maxf(spd, 1.0)) * spool
+	if thr > 0.0:
+		st.apply_central_force(fwd * thr)
+	# --- lift and drag
+	var cl := 0.0
+	var vdir := lv / spd if spd > 0.5 else fwd
+	stalling = false
+	if spd > 2.0 and u > 1.0:
+		var cl_max := _cl0 + _cla * _stall
+		var cl_min := _cl0 - _cla * _stall * 0.8
+		cl = _cl0 + _cla * alpha
+		if cl > cl_max:
+			cl = lerpf(cl_max, 0.9 * sin(2.0 * alpha), clampf((alpha - _stall) / 0.14, 0.0, 1.0))
+			stalling = _flying
+		elif cl < cl_min:
+			cl = lerpf(cl_min, 0.9 * sin(2.0 * alpha), clampf((-_stall * 0.8 - alpha) / 0.14, 0.0, 1.0))
+		var ldir := right.cross(vdir).normalized()
+		var cd := _cd0 + _k_ind * cl * cl + 1.1 * pow(sin(alpha), 2.0) + (0.012 if gear_t > 0.5 else 0.0)
+		if spd > 200.0:
+			cd += pow((spd - 200.0) / 60.0, 2.0) * 0.05      # compressibility: the drag rise
+		st.apply_central_force(ldir * (qd * _wing_s * cl) - vdir * (qd * _wing_s * cd))
+		# fuselage and fin side force against a sideslip
+		st.apply_central_force(-right * (qd * _wing_s * 0.25 * sin(beta)))
+	elif spd > 0.5:
+		st.apply_central_force(-lv * (spd * 0.5 * RHO * _wing_s * 0.06))
+	# --- control laws
+	if grounded > 0:
+		_flying = false
+	elif _gnd_t > 0.35:
+		_flying = true
+	var auth := clampf(qd / _q_ref, 0.0, 1.2)
+	var p := av.dot(fwd)      # roll rate (right wing down +)
+	var q := av.dot(right)    # pitch rate (nose up +)
+	var r := av.dot(up)       # yaw rate (nose left +)
+	var stick := air_stick if live else Vector2.ZERO
+	var yaw_in := air_yaw if live else 0.0
+	var acc := Vector3.ZERO   # angular acceleration: x pitch, y yaw, z roll
+	var p_max := 1.5 if jet else 2.2
+	if _flying:
+		# bank: roll rate from the stick, levels the wings when let go
+		# bank: the stick sets the bank angle (up to 70 degrees), centred it levels the wings
+		var bank := atan2(-right.y, up.y)
+		var p_cmd := clampf((stick.x * 1.22 - bank) * 2.2, -p_max, p_max)
+		# pitch: the stick asks for load factor; hands-off it holds the flight path
+		var gamma := asin(clampf(vdir.y, -1.0, 1.0))
+		var n_max := 3.0 if jet else 3.8
+		var n_cmd := cos(gamma) / maxf(cos(bank), 0.35)
+		n_cmd = minf(n_cmd, n_max)
+		if stick.y < 0.0:
+			n_cmd += -stick.y * (n_max - n_cmd)
+		else:
+			n_cmd -= stick.y * (n_cmd + 1.0)
+		var a_cmd := (n_cmd * mass * G / maxf(qd * _wing_s, 1.0) - _cl0) / _cla
+		stalling = stalling or (a_cmd > _stall * 0.97 and qd < _q_ref * 0.7)
+		a_cmd = clampf(a_cmd, -_stall * 0.7, _stall * 0.97)
+		# feed forward the turn rate of the flight path so the nose follows it
+		var path_w := Vector3.ZERO
+		if _prev_vdir != Vector3.ZERO and spd > 3.0:
+			path_w = _prev_vdir.cross(vdir) / dt
+		var q_cmd := path_w.dot(right) + (a_cmd - alpha) * 3.2
+		# attitude limits: the nose never goes past 35 degrees up or 45 down
+		var pitch := asin(clampf(fwd.y, -1.0, 1.0))
+		q_cmd -= maxf(0.0, pitch - 0.6) * 4.0
+		q_cmd += maxf(0.0, -pitch - 0.78) * 4.0
+		var r_cmd := path_w.dot(up) - beta * 2.6 - yaw_in * 0.45
+		var k := clampf(auth, 0.15, 1.0)
+		acc = Vector3((q_cmd - q) * 5.0 * k, (r_cmd - r) * 3.0 * k, (p_cmd - p) * 5.0 * k)
+	else:
+		# on the runway: the elevator rotates the nose up once there is airflow enough
+		var k2 := clampf(auth, 0.0, 1.0)
+		var pitch_g := asin(clampf(fwd.y, -1.0, 1.0))
+		var th_t := -stick.y * (0.2 if jet else 0.24)
+		acc.x = ((th_t - pitch_g) * 5.0 - q * 2.5) * k2 if stick.y < -0.05 else -q * 2.0 * k2
+		acc.z = (stick.x * p_max * 0.25 - p) * 2.0 * k2
+		acc.y = (-yaw_in * 0.3 - r) * 1.0 * k2
+	acc = acc.clamp(Vector3(-8, -4, -10), Vector3(8, 4, 10))
+	st.apply_torque(inertia * (right * acc.x + up * acc.y + fwd * acc.z))
+	_prev_vdir = vdir
+	if Game.wenv and _flying:
+		var wind: float = float(Game.wenv.wind_strength)
+		if wind > 0.4:
+			var tt := Time.get_ticks_msec() * 0.001 + float(get_instance_id() % 97)
+			st.apply_central_force(Vector3(sin(tt * 0.8), sin(tt * 1.9) * 0.5, cos(tt * 0.6)) * mass * (wind - 0.4) * 1.2)
+
+
+## Rotors and propellers turn, the jet's gear comes up and down, the height above the ground.
+func _air_visuals(dt: float) -> void:
+	for sp: Array in _spin:
+		var piv: Node3D = sp[0]
+		var spd: float = sp[2] * spool
+		# what the eye sees: the blades slow to a readable turn and a blur disc takes over
+		var seen := minf(spd, 10.0 if spd < 60.0 else 7.0)
+		sp[5] = fmod(float(sp[5]) + seen * dt, TAU)
+		piv.basis = Basis(sp[1], sp[5])
+		(sp[4] as MeshInstance3D).visible = spool > 0.45
+	_agl_t -= dt
+	if _agl_t <= 0.0:
+		_agl_t = 0.1 if is_player else 0.5
+		var space := get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.5, 0), global_position - Vector3(0, 400.0, 0), L_WORLD)
+		var hit := space.intersect_ray(q)
+		agl = maxf(0.0, global_position.y - maxf(SEA, (hit["position"] as Vector3).y)) if hit else global_position.y - SEA
+	if _gear_mi:
+		var want := 1.0
+		if _flying and agl > 25.0 and not (agl < 70.0 and linear_velocity.y < -1.0 and lever < 0.45):
+			want = 0.0
+		if not _flying:
+			want = 1.0
+		gear_t = move_toward(gear_t, want, dt * 0.4)
+		var k := smoothstep(0.0, 1.0, gear_t)
+		var off := Vector3(0, (1.0 - k) * 0.75, 0)
+		_gear_mi.position = off
+		_gear_mi.visible = gear_t > 0.04
+		for w in wheels:
+			w.node.position += off
+			w.node.visible = gear_t > 0.04
+	if steer_mi:
+		steer_mi.transform = model.steer_xf * Transform3D(Basis(model.steer_axis, -air_stick.x * 0.7), Vector3(0, 0, air_stick.y * 0.06))
+
+
 func _steering(dt: float, lv: Vector3, b: Basis) -> void:
 	var tgt := steer_in if driver != null else 0.0
+	if air and _max_steer <= 0.0:
+		steer_angle = 0.0
+		return
 	var rate := 2.4 if (absf(tgt) > absf(steer) and signf(tgt) == signf(steer)) else 4.5
 	if kind == BIKE:
 		rate *= 0.8
@@ -1022,6 +1403,8 @@ func _apply_impact(dv: float, lp: Vector3, other: Object, pre_v := Vector3.ZERO)
 	var dmg := (sev * 14.0 + sev * sev * 2.2) * armor_k
 	if kind == BIKE:
 		dmg *= 0.6
+	elif air:
+		dmg *= 1.8
 	health -= dmg
 	_add_dent(lp, clampf(sev * 0.016, 0.015, 0.17))
 	Audio.play_at("crash", global_position, clampf(sev / 12.0, 0.2, 1.0))
@@ -1044,6 +1427,9 @@ func _apply_impact(dv: float, lp: Vector3, other: Object, pre_v := Vector3.ZERO)
 		driver.damage((dv - 14.0) * (6.0 if kind == BIKE else 3.0), "crash")
 	if kind == BIKE and dv > 9.0 and driver != null and driver.has_method("eject_from_vehicle"):
 		driver.eject_from_vehicle(linear_velocity)
+	if air and dv > 17.0 and not wrecked:
+		explode()      # flown into the ground or a building
+		return
 	if health <= 0.0 and burn_t < 0.0 and not wrecked:
 		_start_fire()
 
@@ -1175,6 +1561,11 @@ func _physics_process(dt: float) -> void:
 			throttle = Controls.throttle
 			brake_in = Controls.brake
 			steer_in = Controls.steer
+		if air:
+			air_stick = Vector2.ZERO if hold else Controls.air_stick
+			air_up = 0.0 if hold else Controls.air_up
+			air_down = 0.0 if hold else Controls.air_down
+			air_yaw = 0.0 if hold else Controls.yaw
 		handbrake = Controls.held("handbrake") or Controls.held("jump")
 		horn_on = Controls.held("horn")
 	else:
@@ -1200,7 +1591,9 @@ func _physics_process(dt: float) -> void:
 	if sleeping or freeze:
 		return
 	_update_wheels(dt)
-	if steer_mi:
+	if air:
+		_air_visuals(dt)
+	elif steer_mi:
 		steer_mi.transform = model.steer_xf * Transform3D(Basis(model.steer_axis, -steer_angle * model.steer_ratio), Vector3.ZERO)
 	if kind == BIKE:
 		var lean := 0.0
@@ -1240,7 +1633,7 @@ func _update_doors(dt: float) -> void:
 		var hinge: Vector3 = dd["hinge"]
 		var t := door_t[k]
 		var a: float = float(dd["open"]) * (t * t * (3.0 - 2.0 * t))
-		var rb := Basis(Vector3.UP, a)
+		var rb := Basis(dd.get("axis", Vector3.UP), a)
 		door_mi[k].transform = Transform3D(rb, hinge - rb * hinge)
 
 
@@ -1467,7 +1860,7 @@ func _rest_logic(dt: float) -> void:
 		else:
 			_idle_t = 0.0
 		return
-	if driver != null or burn_t >= 0.0 or kind == BOAT:
+	if driver != null or burn_t >= 0.0 or kind == BOAT or (air and spool > 0.02):
 		_rest_t = 0.0
 		if is_player:
 			_flip_check(dt)

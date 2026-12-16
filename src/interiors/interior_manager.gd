@@ -510,7 +510,7 @@ func _on_menu_closed() -> void:
 	var pl: Player = Game.player
 	main.hud.top_right.visible = true
 	if pl.state == Player.St.VEHICLE:
-		Controls.context = "vehicle"
+		Controls.context = pl.vehicle.control_context() if pl.vehicle else "vehicle"
 	else:
 		Controls.context = "foot"
 	pl.controllable = true

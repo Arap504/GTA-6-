@@ -518,6 +518,10 @@ func _process(delta: float) -> void:
 		bar_armor.value = pl.armor
 		bar_armor.visible = pl.armor > 0.0
 		speedo.v = pl.vehicle if pl.state == Player.St.VEHICLE else null
+		if speedo.v != null and speedo.v.is_aircraft():
+			var plane := speedo.v.kind == VehicleSpecs.Body.PLANE
+			touch.set_label("air_up", "THR+" if plane else "UP")
+			touch.set_label("air_down", "THR-" if plane else "DOWN")
 		_prompt_t -= delta
 		if _prompt_t <= 0.0:
 			_prompt_t = 0.2

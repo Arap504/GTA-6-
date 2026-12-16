@@ -142,9 +142,20 @@ func _process(dt: float) -> void:
 		if _speed > 2.0 and fwd.dot(_vel_dir) < -0.3:
 			fwd = _vel_dir   # reversing: keep looking the way we move
 		var want := atan2(-fwd.x, -fwd.z)
+		var want_p := -0.12
+		var av := target as Vehicle
+		if av != null and av.is_aircraft():
+			# flying: the chase view follows the nose up and down too
+			want_p = -0.2
+			if av.kind == VehicleSpecs.Body.PLANE and av.agl > 3.0:
+				want_p = -0.1 + clampf(asin(clampf(fwd.y, -1.0, 1.0)), -0.9, 0.9) * 0.85
+			fwd = Vector3(fwd.x, 0.0, fwd.z)
+			if fwd.length_squared() < 0.01:
+				fwd = _vel_dir
+			want = atan2(-fwd.x, -fwd.z)
 		if follow:
 			yaw = lerp_angle(yaw, want, minf(1.0, dt * (1.2 + _speed * 0.08)))
-			pitch = lerpf(pitch, -0.12, minf(1.0, dt * 1.0))
+			pitch = lerpf(pitch, want_p, minf(1.0, dt * 1.5))
 	elif follow and _speed > 1.0:
 		var want2 := atan2(-_vel_dir.x, -_vel_dir.z)
 		yaw = lerp_angle(yaw, want2, minf(1.0, dt * 0.6 * clampf(_speed / 4.0, 0.0, 1.0)))
