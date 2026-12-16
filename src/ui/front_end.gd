@@ -55,6 +55,15 @@ var _title: Control
 var _veil: ColorRect
 var _bar: _Bar
 var _load_bg: ShaderMaterial
+const KEY_ART := 7
+var _key_tex: Array[Texture2D] = []
+var _key_order: Array = []
+var _key_i := 0
+var _slot_tex: Array[Texture2D] = [null, null, null]
+var _slot_age := Vector3.ZERO
+var _slot_wipe := Vector3.ONE
+var _key_t := 0.0
+var _key_n := 0
 var _lbl_stage: Label
 var _lbl_pct: Label
 var _lbl_card: Label
@@ -171,6 +180,14 @@ func _build_loading() -> void:
 	_load_bg = ShaderMaterial.new()
 	_load_bg.shader = load("res://src/shaders/loading_bg.gdshader")
 	bg.material = _load_bg
+	for i in KEY_ART:
+		_key_tex.append(load("res://assets/textures/loading/key_%d.jpg" % i))
+	_key_order = range(_key_tex.size())
+	_key_order.shuffle()
+	for p in 3:
+		_slot_tex[p] = _next_key()
+		_load_bg.set_shader_parameter("s%da" % p, _slot_tex[p])
+		_load_bg.set_shader_parameter("s%db" % p, _slot_tex[p])
 	_load.add_child(bg)
 	_word_fill = ShaderMaterial.new()
 	_word_fill.shader = load("res://src/shaders/redline_fill.gdshader")
@@ -591,6 +608,36 @@ func _apply_menu_spot() -> void:
 	cam.orbit_shift = -0.18
 
 
+func _next_key() -> Texture2D:
+	# next scene that is not on screen already
+	for _k in _key_order.size():
+		var tx := _key_tex[int(_key_order[_key_i % _key_order.size()])]
+		_key_i += 1
+		if not _slot_tex.has(tx):
+			return tx
+	return _key_tex[0]
+
+
+func _tick_key_art(dt: float) -> void:
+	_slot_age += Vector3(dt, dt, dt)
+	_key_t += dt
+	# every 1.8 s one panel (in turn) sweeps to a new scene
+	if _key_t > 1.8:
+		_key_t = 0.0
+		var p := _key_n % 3
+		_key_n += 1
+		var nt := _next_key()
+		_load_bg.set_shader_parameter("s%da" % p, _slot_tex[p])
+		_load_bg.set_shader_parameter("s%db" % p, nt)
+		_slot_tex[p] = nt
+		_slot_wipe[p] = 0.0
+	for p in 3:
+		if _slot_wipe[p] < 1.0:
+			_slot_wipe[p] = minf(1.0, _slot_wipe[p] + dt / 0.55)
+	_load_bg.set_shader_parameter("wipe", _slot_wipe)
+	_load_bg.set_shader_parameter("age", _slot_age)
+
+
 func _set_card(i: int) -> void:
 	_lbl_card.text = tr(String(CARDS[i][0]))
 	_lbl_card_sub.text = tr(String(CARDS[i][1]))
@@ -656,6 +703,7 @@ func _process(dt: float) -> void:
 			_word_fill.set_shader_parameter("t", _t)
 			var vh := maxf(_load.size.y, 1.0)
 			_load_bg.set_shader_parameter("aspect", _load.size.x / vh)
+			_tick_key_art(dt)
 			_bar.queue_redraw()
 			_word_fill.set_shader_parameter("top", (_word.letter_y - _word.font_px * 0.75) / vh)
 			_word_fill.set_shader_parameter("bottom", (_word.letter_y + _word.font_px * 0.02) / vh)

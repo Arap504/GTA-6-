@@ -1,76 +1,87 @@
 shader_type canvas_item;
-// Loading backdrop: a dark sunset with a striped retro sun on the horizon, a moving neon grid
-// floor and a few palm silhouettes. Cheap: one full-screen pass, no textures.
+// Loading key art: three slanted panels of in-game scenes drawn in an inked, poster-like style
+// (posterised colour, ink outlines, sunset duotone, halftone in the shadows). Each panel slowly
+// pans and every so often a new scene sweeps in across it. One full-screen pass.
+uniform sampler2D s0a : filter_linear, repeat_disable;
+uniform sampler2D s0b : filter_linear, repeat_disable;
+uniform sampler2D s1a : filter_linear, repeat_disable;
+uniform sampler2D s1b : filter_linear, repeat_disable;
+uniform sampler2D s2a : filter_linear, repeat_disable;
+uniform sampler2D s2b : filter_linear, repeat_disable;
+uniform vec3 wipe = vec3(1.0);
+uniform vec3 age = vec3(0.0);     // running clock per panel (slow pan and push)
 uniform float aspect = 1.7778;
 
-float palm(vec2 p, vec2 base, float h, float lean) {
-	// trunk
-	float y = (base.y - p.y) / h;
-	float tx = base.x + lean * y * y * h;
-	float trunk = step(0.0, y) * step(y, 1.0) * step(abs(p.x - tx), 0.006 + 0.004 * (1.0 - y));
-	// fronds: thin arcs from the top
-	vec2 top = vec2(base.x + lean * h, base.y - h);
-	vec2 d = p - top;
-	float r = length(d);
-	float a = atan(d.y, d.x);
-	float fr = 0.0;
-	for (int i = 0; i < 7; i++) {
-		float ang = -2.9 + float(i) * 0.47;
-		float da = abs(mod(a - ang + 3.14159, 6.28318) - 3.14159);
-		float droop = r * 0.9;
-		fr = max(fr, step(r, h * 0.55) * step(da, 0.11 * (1.0 - r / (h * 0.55)) + 0.02 * droop));
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
+
+vec3 ink(sampler2D tx, vec2 uv, vec2 frag) {
+	vec2 px = vec2(1.6 / 960.0, 1.6 / 540.0);
+	vec3 c = texture(tx, uv).rgb;
+	float l = lum(c);
+	float gx = lum(texture(tx, uv + vec2(px.x, 0)).rgb) - lum(texture(tx, uv - vec2(px.x, 0)).rgb);
+	float gy = lum(texture(tx, uv + vec2(0, px.y)).rgb) - lum(texture(tx, uv - vec2(0, px.y)).rgb);
+	float edge = smoothstep(0.06, 0.2, length(vec2(gx, gy)));
+	// boost and posterise
+	c = pow(c, vec3(0.85)) * 1.15;
+	c = floor(c * 6.0 + 0.5) / 6.0;
+	// sunset duotone over it
+	vec3 duo = l < 0.5 ? mix(vec3(0.07, 0.02, 0.16), vec3(0.95, 0.18, 0.45), l * 2.0)
+		: mix(vec3(0.95, 0.18, 0.45), vec3(1.0, 0.86, 0.45), (l - 0.5) * 2.0);
+	c = mix(c, duo, 0.38);
+	// halftone dots in the shadows
+	vec2 cell = fract(frag / 6.0) - 0.5;
+	float dotr = (1.0 - smoothstep(0.0, 0.45, l)) * 0.5;
+	c *= 1.0 - 0.35 * step(length(cell), dotr);
+	return c * (1.0 - edge * 0.85);
+}
+
+vec3 panel(int i, vec2 uv, float center, vec2 frag) {
+	float a = i == 0 ? age.x : (i == 1 ? age.y : age.z);
+	float w = i == 0 ? wipe.x : (i == 1 ? wipe.y : wipe.z);
+	float ph = float(i) * 2.1;
+	float zoom = 1.14 + 0.05 * sin(a * 0.17 + ph);
+	vec2 suv = vec2(uv.x - center + 0.5, uv.y);
+	suv = (suv - 0.5) / zoom + 0.5 + vec2(0.035 * sin(a * 0.11 + ph), 0.015 * cos(a * 0.13 + ph));
+	// a diagonal sweep reveals the new scene, with a hot line on its edge
+	float k = (1.0 - uv.y) * 0.6 + (uv.x - center) * 1.5 + 0.3;
+	float front = w * 1.6 - 0.3;
+	vec3 c;
+	if (k < front) {
+		c = i == 0 ? ink(s0b, suv, frag) : (i == 1 ? ink(s1b, suv, frag) : ink(s2b, suv, frag));
+	} else {
+		c = i == 0 ? ink(s0a, suv, frag) : (i == 1 ? ink(s1a, suv, frag) : ink(s2a, suv, frag));
 	}
-	return max(trunk, fr);
+	float line = exp(-abs(k - front) * 60.0) * step(w, 0.999);
+	c += vec3(1.0, 0.55, 0.3) * line * 1.5;
+	return c;
 }
 
 void fragment() {
 	vec2 uv = UV;
-	vec2 p = vec2(uv.x * aspect, uv.y);
-	float hor = 0.62;
+	vec2 frag = FRAGCOORD.xy;
+	float xs = uv.x + (0.5 - uv.y) * 0.16;   // slanted panel borders
+	float b1 = 0.345;
+	float b2 = 0.655;
+	float gap = 0.006;
 	vec3 col;
-	if (uv.y < hor) {
-		float k = uv.y / hor;
-		col = mix(vec3(0.03, 0.01, 0.07), vec3(0.32, 0.03, 0.18), pow(k, 1.6));
-		col = mix(col, vec3(0.95, 0.32, 0.12), pow(k, 6.0) * 0.8);
-		// sun
-		vec2 sc = vec2(0.5 * aspect, hor - 0.04);
-		float sr = 0.17;
-		float sd = length(p - sc);
-		float sy = (p.y - (sc.y - sr)) / (2.0 * sr);
-		vec3 sun = mix(vec3(1.0, 0.85, 0.35), vec3(1.0, 0.15, 0.35), clamp(sy, 0.0, 1.0));
-		float bands = step(0.0, sin((p.y - TIME * 0.02) * 120.0) + 1.6 - sy * 2.6);
-		float inside = smoothstep(sr, sr - 0.004, sd) * (sy < 0.45 ? 1.0 : bands);
-		col = mix(col, sun, inside);
-		col += vec3(1.0, 0.25, 0.3) * 0.25 * exp(-max(sd - sr, 0.0) * 9.0);
-		// stars
-		vec2 g = floor(p * 140.0);
-		float s = fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453);
-		col += vec3(step(0.996, s) * (1.0 - k) * (0.5 + 0.5 * sin(TIME * 2.0 + s * 50.0)));
-	} else {
-		// neon grid floor rushing towards the camera
-		float d = (uv.y - hor);
-		float z = 0.08 / max(d, 0.001);
-		float gx = (p.x - 0.5 * aspect) * z;
-		float gz = z + TIME * 0.9;
-		float lx = abs(fract(gx * 2.0) - 0.5);
-		float lz = abs(fract(gz) - 0.5);
-		float w = fwidth(gx * 2.0) * 1.2;
-		float wz = fwidth(gz) * 1.2;
-		float line = max(smoothstep(w, 0.0, lx - 0.0), smoothstep(wz, 0.0, lz));
-		vec3 base = mix(vec3(0.12, 0.02, 0.12), vec3(0.01, 0.0, 0.03), clamp(d * 3.0, 0.0, 1.0));
-		col = base + vec3(1.0, 0.18, 0.55) * line * (0.35 + 0.6 * smoothstep(0.0, 0.3, d));
-		col += vec3(1.0, 0.3, 0.3) * 0.35 * exp(-d * 30.0);
-	}
-	// palm silhouettes on both sides
-	float pm = palm(p, vec2(0.1 * aspect, 0.74), 0.34, 0.1);
-	pm = max(pm, palm(p, vec2(0.17 * aspect, 0.76), 0.24, -0.08));
-	pm = max(pm, palm(p, vec2(0.91 * aspect, 0.76), 0.36, -0.12));
-	col = mix(col, vec3(0.015, 0.0, 0.025), pm);
-	// darken behind the letters and vignette
-	col *= 1.0 - 0.25 * exp(-pow((uv.y - 0.47) * 5.0, 2.0)) * smoothstep(0.75, 0.1, abs(uv.x - 0.5));
+	int i = xs < b1 ? 0 : (xs < b2 ? 1 : 2);
+	float center = i == 0 ? 0.17 : (i == 1 ? 0.5 : 0.83);
+	col = panel(i, uv, center, frag);
+	// borders between the panels: dark gutter with a neon edge
+	float d = min(abs(xs - b1), abs(xs - b2));
+	col = mix(col, vec3(0.02, 0.0, 0.04), smoothstep(gap, gap * 0.6, d));
+	col += vec3(1.0, 0.25, 0.5) * exp(-max(d - gap, 0.0) * 400.0) * 0.6 * step(gap * 0.6, d);
+	// dark band behind the title, bottom shade for the small print, vignette
+	col *= 1.0 - 0.55 * exp(-pow((uv.y - 0.47) * 4.5, 2.0));
+	col *= 1.0 - 0.7 * smoothstep(0.72, 1.0, uv.y);
 	vec2 v = uv - 0.5;
-	col *= 1.0 - dot(v, v) * 1.1;
-	// scanlines
-	col *= 0.93 + 0.07 * sin(uv.y * 900.0);
+	col *= 1.0 - dot(v * vec2(1.0, 1.3), v * vec2(1.0, 1.3)) * 1.0;
+	// grain
+	float g = fract(sin(dot(frag + TIME * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
+	col += (g - 0.5) * 0.04;
+	// letterbox
+	float bar = 0.05;
+	if (uv.y < bar || uv.y > 1.0 - bar) col = vec3(0.0);
+	col += vec3(1.0, 0.25, 0.45) * 0.7 * (step(abs(uv.y - bar), 0.0015) + step(abs(uv.y - (1.0 - bar)), 0.0015));
 	COLOR = vec4(col, 1.0);
 }
