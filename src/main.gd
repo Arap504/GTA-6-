@@ -67,6 +67,7 @@ var airfield: Airfield
 var map: MapData
 var gps: Gps
 var services: Services
+var jobs: Jobs
 var _ui_steps: Array = []
 var _interior_test := ""
 var _menu_test := ""
@@ -74,6 +75,10 @@ var _continue := false
 var _test_veh := ""
 var _test_log_t := 0.0
 var _test_at := Vector3.INF
+
+
+func get_jobs() -> Array:
+	return jobs.list() if jobs != null else []
 
 
 func _ready() -> void:
@@ -189,6 +194,9 @@ func _process(_delta: float) -> void:
 				services = Services.new()
 				add_child(services)
 				services.setup(self)
+				jobs = Jobs.new()
+				add_child(jobs)
+				jobs.setup(self)
 				if _args_has("maptest"):
 					var _saved := func() -> void:
 						DirAccess.make_dir_recursive_absolute(_out_dir)

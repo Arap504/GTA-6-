@@ -542,7 +542,15 @@ func _items_menu(list: Array, title: String, sub: String) -> void:
 			row["tag"] = "OWNED"
 			row["disabled"] = true
 		rows.append(row)
+	var key := str(cur_bd.id) if cur_bd != null else title
+	if main.jobs != null and current != null:
+		rows.append({"id": "rob", "name": "Rob the till", "desc": "Grab the cash  ·  the police will be called", "icon": "hand", "price": 0,
+			"tag": "" if main.jobs.can_rob(key) else "EMPTY", "disabled": not main.jobs.can_rob(key)})
 	var _ok := func(it: Dictionary) -> void:
+		if String(it.get("id", "")) == "rob":
+			menu.close()
+			main.jobs.rob(key, door_pos, 180, 650, 6.0, 3)
+			return
 		if not Game.spend(int(it["price"])):
 			return
 		_use_item(it)
@@ -585,8 +593,17 @@ func _bank_menu(atm: bool) -> void:
 		rows.append({"name": tr("Deposit %s") % Game.money_str(a), "icon": "banknote", "id": "dep", "amount": a, "action": "Deposit", "disabled": Game.cash < a})
 	for a: int in [100, 500, 1000, 5000]:
 		rows.append({"name": tr("Withdraw %s") % Game.money_str(a), "icon": "wallet", "id": "wd", "amount": a, "action": "Withdraw", "disabled": Game.bank < a})
+	var pp := (Game.player as Node3D).global_position
+	var akey := "atm@%d,%d" % [int(pp.x), int(pp.z)]
+	if atm and current == null and main.jobs != null:
+		rows.append({"name": "Break into the ATM", "desc": "Fast cash  ·  the police will be called", "icon": "hammer", "id": "rob",
+			"action": "Rob", "disabled": not main.jobs.can_rob(akey)})
 	var _ok := func(it: Dictionary) -> void:
 		match String(it["id"]):
+			"rob":
+				menu.close()
+				main.jobs.rob(akey, pp, 250, 900, 8.0, 2)
+				return
 			"dep_all":
 				Game.deposit(Game.cash)
 			"dep":

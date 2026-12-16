@@ -30,7 +30,7 @@ const SPAWN_MAX := 132.0
 const L_WORLD := 1
 const CRIME_TEXT := {"hit_pedestrian": "Hit and run reported", "carjack": "Carjacking reported", "car_theft": "Vehicle theft",
 	"hit_police": "Assault on a police officer", "explosion": "Explosion reported", "speeding": "Reckless driving",
-	"assault": "Assault reported", "resist": "Resisting arrest", "reckless": "Reckless driving"}
+	"assault": "Assault reported", "resist": "Resisting arrest", "reckless": "Reckless driving", "robbery": "Armed robbery reported"}
 
 
 class Unit:

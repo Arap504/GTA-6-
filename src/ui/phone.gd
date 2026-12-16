@@ -963,10 +963,17 @@ func _jobs() -> void:
 	var jobs: Array = Game.main.get_jobs() if Game.main and Game.main.has_method("get_jobs") else []
 	if jobs.is_empty():
 		_empty(list, "No open jobs right now.\nKeep an eye on your messages.")
+	if Game.main.jobs != null and Game.main.jobs.active():
+		_row(list, _ic("x", UiTheme.DANGER), "Stop the current job", "", "", func() -> void:
+			Game.main.jobs.cancel()
+			close_phone())
 	for j: Dictionary in jobs:
 		var jj := j
 		var _pick := func() -> void:
-			if jj.has("pos"):
+			if jj.has("start"):
+				close_phone()
+				(jj["start"] as Callable).call()
+			elif jj.has("pos"):
 				_route(jj["pos"], String(jj["name"]), "job")
 		_row(list, _ic(String(j.get("icon", "flag")), UiTheme.DANGER), String(j["name"]), String(j.get("desc", "")),
 			Game.money_str(int(j.get("pay", 0))) if int(j.get("pay", 0)) > 0 else "", _pick, UiTheme.MONEY)
