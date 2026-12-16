@@ -32,7 +32,7 @@ const TIPS := [
 	"Rain makes roads slippery: brake earlier and take bends slower.",
 ]
 const MENU_SPOTS := [
-	[Vector3(0, 0, 0), 300.0, 150.0, 60.0],
+	[Vector3(620, 0, 700), 240.0, 95.0, 25.0],
 	[Vector3(-250, 0, 780), 230.0, 60.0, 10.0],
 	[Vector3(1760, 0, 820), 320.0, 110.0, 10.0],
 	[Vector3(-880, 0, 1300), 300.0, 90.0, 5.0],
@@ -54,6 +54,7 @@ var _load: Control
 var _title: Control
 var _veil: ColorRect
 var _bar: _Bar
+var _load_bg: ShaderMaterial
 var _lbl_stage: Label
 var _lbl_pct: Label
 var _lbl_card: Label
@@ -167,6 +168,9 @@ func _build_loading() -> void:
 	bg.color = Color(0, 0, 0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_load_bg = ShaderMaterial.new()
+	_load_bg.shader = load("res://src/shaders/loading_bg.gdshader")
+	bg.material = _load_bg
 	_load.add_child(bg)
 	_word_fill = ShaderMaterial.new()
 	_word_fill.shader = load("res://src/shaders/redline_fill.gdshader")
@@ -211,7 +215,13 @@ func _build_loading() -> void:
 	_spinner.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_spinner)
 	_bar = _Bar.new()
-	_bar.visible = false
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar.anchor_left = 0.3
+	_bar.anchor_right = 0.7
+	_bar.anchor_top = 0.66
+	_bar.anchor_bottom = 0.66
+	_bar.offset_top = -8
+	_bar.offset_bottom = 8
 	_load.add_child(_bar)
 	_lbl_card = _lbl("", 10, Color.WHITE, UiTheme.font_semi)
 	_lbl_card_sub = _lbl("", 10, Color.WHITE, UiTheme.font_semi)
@@ -265,12 +275,37 @@ func _menu_button(text: String, sub: String, icon: String, cb: Callable, primary
 	b.custom_minimum_size = Vector2(440, 74 if sub != "" else 62)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.focus_mode = Control.FOCUS_ALL
-	var base := Color(1, 1, 1, 0.07) if not primary else Color(UiTheme.ACCENT, 0.9)
-	var hov := Color(1, 1, 1, 0.16) if not primary else Color(UiTheme.ACCENT.lightened(0.2), 0.95)
-	b.add_theme_stylebox_override("normal", UiTheme.box(base, 12, Color(1, 1, 1, 0.12), 1))
-	b.add_theme_stylebox_override("hover", UiTheme.box(hov, 12, Color(1, 1, 1, 0.3), 1))
-	b.add_theme_stylebox_override("pressed", UiTheme.box(hov, 12, Color(1, 1, 1, 0.5), 2))
-	b.add_theme_stylebox_override("focus", UiTheme.box(Color(0, 0, 0, 0), 12, Color(UiTheme.ACCENT2, 0.9), 2))
+	var hot := Color(1.0, 0.2, 0.42)
+	var sun := Color(1.0, 0.62, 0.22)
+	var mk := func(bg: Color, edge: Color, left: int) -> StyleBoxFlat:
+		var sb := UiTheme.box(bg, 6, Color(1, 1, 1, 0.1), 1)
+		sb.border_color = edge
+		sb.border_width_left = left
+		sb.corner_radius_top_left = 2
+		sb.corner_radius_bottom_left = 2
+		sb.shadow_color = Color(0, 0, 0, 0.35)
+		sb.shadow_size = 6
+		return sb
+	if primary:
+		b.add_theme_stylebox_override("normal", mk.call(Color(hot, 0.92), sun, 6))
+		b.add_theme_stylebox_override("hover", mk.call(Color(hot.lightened(0.12), 0.97), sun, 8))
+		b.add_theme_stylebox_override("pressed", mk.call(Color(sun, 0.97), hot, 8))
+	else:
+		b.add_theme_stylebox_override("normal", mk.call(Color(0.05, 0.02, 0.08, 0.62), Color(hot, 0.55), 3))
+		b.add_theme_stylebox_override("hover", mk.call(Color(0.22, 0.04, 0.16, 0.75), sun, 6))
+		b.add_theme_stylebox_override("pressed", mk.call(Color(hot, 0.6), sun, 6))
+	var fsb := mk.call(Color(0, 0, 0, 0), sun, 6) as StyleBoxFlat
+	fsb.set_border_width_all(2)
+	fsb.border_width_left = 6
+	fsb.shadow_size = 0
+	b.add_theme_stylebox_override("focus", fsb)
+	# slide right a little on hover
+	b.mouse_entered.connect(func() -> void:
+		var tw := b.create_tween()
+		tw.tween_property(b, "position:x", 10.0, 0.12))
+	b.mouse_exited.connect(func() -> void:
+		var tw := b.create_tween()
+		tw.tween_property(b, "position:x", 0.0, 0.15))
 	var hb := HBoxContainer.new()
 	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hb.offset_left = 20
@@ -284,7 +319,7 @@ func _menu_button(text: String, sub: String, icon: String, cb: Callable, primary
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ic.modulate = Color(0.05, 0.08, 0.12) if primary else UiTheme.TEXT
+	ic.modulate = Color.WHITE if primary else Color(1.0, 0.72, 0.4)
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(ic)
 	var vb := VBoxContainer.new()
@@ -293,11 +328,11 @@ func _menu_button(text: String, sub: String, icon: String, cb: Callable, primary
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(vb)
-	var tl := _lbl(text, 26, Color(0.04, 0.06, 0.1) if primary else UiTheme.TEXT, UiTheme.font_title)
+	var tl := _lbl(text, 26, Color.WHITE, UiTheme.font_title)
 	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(tl)
 	if sub != "":
-		var sl := _lbl(sub, 15, Color(0.05, 0.1, 0.16, 0.8) if primary else UiTheme.TEXT_DIM, UiTheme.font_semi)
+		var sl := _lbl(sub, 15, Color(1, 1, 1, 0.82) if primary else UiTheme.TEXT_DIM, UiTheme.font_semi)
 		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(sl)
 	var arrow := TextureRect.new()
@@ -306,7 +341,7 @@ func _menu_button(text: String, sub: String, icon: String, cb: Callable, primary
 	arrow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	arrow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	arrow.modulate = Color(0.05, 0.08, 0.12, 0.7) if primary else Color(1, 1, 1, 0.5)
+	arrow.modulate = Color(1, 1, 1, 0.85) if primary else Color(1, 0.4, 0.55, 0.7)
 	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(arrow)
 	b.pressed.connect(func() -> void:
@@ -336,6 +371,21 @@ func _fill_menu() -> void:
 	_menu_box.add_child(_menu_button("CREDITS", "", "users", _open_credits))
 	if OS.get_name() != "Web":
 		_menu_box.add_child(_menu_button("QUIT", "", "power", func() -> void: get_tree().quit()))
+	# buttons sweep in from the left one after another
+	var k := 0
+	for c in _menu_box.get_children():
+		var ctl := c as Control
+		if ctl == null or ctl.is_queued_for_deletion():
+			continue
+		var m := ctl.modulate
+		ctl.modulate = Color(m, 0.0)
+		var tw := ctl.create_tween()
+		tw.tween_interval(0.06 * k)
+		tw.tween_property(ctl, "modulate", m, 0.25)
+		k += 1
+	_menu_box.position.x = 24.0
+	var mt := _menu_box.create_tween()
+	mt.tween_property(_menu_box, "position:x", 64.0, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var first := _menu_box.get_child(0) as Control
 	if first:
 		first.call_deferred("grab_focus")
@@ -605,6 +655,8 @@ func _process(dt: float) -> void:
 			_word.queue_redraw()
 			_word_fill.set_shader_parameter("t", _t)
 			var vh := maxf(_load.size.y, 1.0)
+			_load_bg.set_shader_parameter("aspect", _load.size.x / vh)
+			_bar.queue_redraw()
 			_word_fill.set_shader_parameter("top", (_word.letter_y - _word.font_px * 0.75) / vh)
 			_word_fill.set_shader_parameter("bottom", (_word.letter_y + _word.font_px * 0.02) / vh)
 			_tip_t += dt
@@ -674,8 +726,12 @@ class _Bar extends Control:
 		# glow
 		for i in 4:
 			var g := float(4 - i) * 2.0
-			draw_rect(Rect2(0, h * 0.5 - 2 - g, fw, 4 + g * 2), Color(UiTheme.ACCENT, 0.05))
-		draw_rect(Rect2(0, h * 0.5 - 2, fw, 4), UiTheme.ACCENT)
+			draw_rect(Rect2(0, h * 0.5 - 2 - g, fw, 4 + g * 2), Color(1.0, 0.25, 0.45, 0.07))
+		var steps := 24
+		for i in steps:
+			var f0 := fw * float(i) / steps
+			var c := Color(1.0, 0.2, 0.45).lerp(Color(1.0, 0.75, 0.25), float(i) / steps)
+			draw_rect(Rect2(f0, h * 0.5 - 2, fw / steps + 0.5, 4), c)
 		# a light sweeping along the filled part
 		var sx := fmod(Time.get_ticks_msec() * 0.0004, 1.0) * fw
 		draw_rect(Rect2(maxf(0, sx - 40), h * 0.5 - 2, minf(40, sx), 4), Color(1, 1, 1, 0.55))
@@ -704,13 +760,25 @@ class _Spinner extends Control:
 
 
 class _Shade extends Control:
-	## darkens the left of the title screen behind the logo and the menu
+	## title screen grade: dark purple on the left behind the menu, a warm sunset glow along the
+	## bottom, a vignette and thin cinematic bars
 	func _draw() -> void:
 		var w := size.x
-		var cols := PackedColorArray([Color(0, 0, 0, 0.78), Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.78)])
-		var pts := PackedVector2Array([Vector2(0, 0), Vector2(w * 0.62, 0), Vector2(w * 0.62, size.y), Vector2(0, size.y)])
-		draw_polygon(pts, cols)
-		draw_rect(Rect2(0, size.y - 140, w, 140), Color(0, 0, 0, 0.25))
+		var h := size.y
+		var c0 := Color(0.04, 0.0, 0.07, 0.86)
+		var cl := Color(0.04, 0.0, 0.07, 0.0)
+		draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w * 0.6, 0), Vector2(w * 0.6, h), Vector2(0, h)]), PackedColorArray([c0, cl, cl, c0]))
+		var g0 := Color(1.0, 0.25, 0.4, 0.0)
+		var g1 := Color(1.0, 0.3, 0.35, 0.32)
+		draw_polygon(PackedVector2Array([Vector2(0, h * 0.6), Vector2(w, h * 0.6), Vector2(w, h), Vector2(0, h)]), PackedColorArray([g0, g0, g1, g1]))
+		var t0 := Color(0.15, 0.02, 0.2, 0.45)
+		var t1 := Color(0.15, 0.02, 0.2, 0.0)
+		draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, h * 0.3), Vector2(0, h * 0.3)]), PackedColorArray([t0, t0, t1, t1]))
+		var bar := h * 0.045
+		draw_rect(Rect2(0, 0, w, bar), Color(0, 0, 0))
+		draw_rect(Rect2(0, h - bar, w, bar), Color(0, 0, 0))
+		draw_rect(Rect2(0, bar, w, 2), Color(1.0, 0.25, 0.45, 0.6))
+		draw_rect(Rect2(0, h - bar - 2, w, 2), Color(1.0, 0.6, 0.25, 0.6))
 
 
 class _Logo extends Control:

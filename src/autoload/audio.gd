@@ -27,6 +27,8 @@ var _pool: Array[AudioStreamPlayer3D] = []
 var _music: AudioStreamPlayer
 var _music_tw: Tween
 var _follow := {}        # pooled player -> node it follows
+var _chase: AudioStreamPlayer   # police-chase music: fades in while wanted, out once lost
+var _chase_v := 0.0
 
 
 func _ready() -> void:
@@ -59,6 +61,13 @@ func _ready() -> void:
 	ms.loop_offset = 9.8     # after the opening, loop back into the action section
 	_music.stream = ms
 	add_child(_music)
+	_chase = AudioStreamPlayer.new()
+	_chase.bus = MUSIC_BUS
+	var cs: AudioStreamOggVorbis = load("res://assets/audio/music_chase.ogg")
+	cs.loop = true
+	_chase.stream = cs
+	_chase.volume_db = -80.0
+	add_child(_chase)
 	Settings.changed.connect(_apply_volumes)
 	_apply_volumes()
 
@@ -192,7 +201,8 @@ func playing_count(name: String) -> int:
 	return n
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	_update_chase(dt)
 	if _follow.is_empty():
 		return
 	for p: AudioStreamPlayer3D in _follow.keys():
@@ -204,6 +214,22 @@ func _process(_dt: float) -> void:
 			_follow.erase(p)
 		else:
 			p.global_position = n.global_position + Vector3(0, 0.6, 0)
+
+
+func _update_chase(dt: float) -> void:
+	var on := Game.wanted > 0 and Game.player != null and not get_tree().paused
+	var target := 0.0
+	if on:
+		target = 0.55 + 0.09 * float(mini(Game.wanted, 5))
+	# slow swell when the police arrive, slower fade once they are lost
+	var rate := 0.25 if target > _chase_v else 0.12
+	_chase_v = move_toward(_chase_v, target, rate * dt)
+	if _chase_v > 0.001:
+		if not _chase.playing:
+			_chase.play()
+		_chase.volume_db = linear_to_db(_chase_v)
+	elif _chase.playing:
+		_chase.stop()
 
 
 func _free_player() -> AudioStreamPlayer3D:
