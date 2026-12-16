@@ -49,7 +49,7 @@ var _word: _Wordmark
 var _word_group: CanvasGroup
 var _word_fill: ShaderMaterial
 var _word_prev := 0
-var _word_interval := 1.3      # seconds between letters (boot); quicker when a game loads
+var _word_interval := 0.5      # seconds between letters (boot); quicker when a game loads
 var _intro: Control
 var _load: Control
 var _title: Control
@@ -78,7 +78,7 @@ var _leak_vp: SubViewport
 var _pending := 0          # 1 = title, 2 = game: waiting for the loading screen's minimum time
 const INTRO_FLARE := 4.0   # light leaks build up, then the flare opens onto the logo
 const INTRO_END := 9.8
-const MIN_BOOT_LOAD := 14.0
+const MIN_BOOT_LOAD := 8.0
 const MIN_GAME_LOAD := 7.0
 var _intro_done := false
 var _title_ready := false
@@ -513,7 +513,7 @@ func _start(new_game: bool) -> void:
 	if _busy:
 		return
 	_fade(func() -> void:
-		_word_interval = 0.6
+		_word_interval = 0.38
 		_show(View.LOADING)
 		progress = 0.0
 		start_requested.emit(new_game))
@@ -764,8 +764,8 @@ class _Wordmark extends Control:
 		for i in WORD.length():
 			var k := order.find(i)
 			if k >= 0:
-				var lt := t - 0.35 - k * interval
-				var a := clampf(lt / 0.45, 0.0, 1.0)
+				var lt := t - 0.05 - k * interval
+				var a := clampf(lt / 0.3, 0.0, 1.0)
 				if a > 0.0:
 					var e := ease(a, 0.35)
 					var dy := -font_px * 0.12 * (1.0 - e)

@@ -44,6 +44,10 @@ const DISTRICT_COLORS := [Color(0.33, 0.45, 0.62), Color(0.55, 0.42, 0.62), Colo
 	Color(0.85, 0.72, 0.45), Color(0.45, 0.6, 0.42), Color(0.52, 0.55, 0.6), Color(0.62, 0.55, 0.4),
 	Color(0.3, 0.5, 0.3), Color(0.5, 0.52, 0.56), Color(0.1, 0.25, 0.4), Color(0.36, 0.48, 0.3), Color(0.72, 0.6, 0.32)]
 
+# Neon trim colours (hot pink, cyan, violet, mint, sunset orange, aqua blue)
+const NEON := [Color(1.0, 0.05, 0.5), Color(0.0, 0.85, 1.0), Color(0.55, 0.12, 1.0), Color(0.1, 1.0, 0.45),
+	Color(1.0, 0.38, 0.05), Color(0.08, 0.4, 1.0)]
+
 # Road classes: lanes per direction, lane width, median width, sidewalk width, speed limit (m/s)
 enum RC { LOCAL, AVENUE, BOULEVARD, HIGHWAY, HILL, SERVICE, TUNNEL, BRIDGE }
 const RC_LANES := [1, 2, 3, 2, 1, 1, 2, 2]

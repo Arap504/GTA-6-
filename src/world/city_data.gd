@@ -65,6 +65,7 @@ class Building:
 	var price := 0
 	var prop_id := ""
 	var floors := 1
+	var neon := -1        # neon trim colour (CityStyle.NEON) or -1
 
 	func aabb_xz() -> Rect2:
 		var hx := sx * 0.5
@@ -989,6 +990,7 @@ func _gen_buildings() -> void:
 	_gen_villas()
 	_gen_keys_village()
 	_gen_valle_town()
+	_vice_style()
 	_assign_shop_identities()
 
 func _face_toward_street(cx: float, cz: float, b: Block) -> Vector2:
@@ -1670,3 +1672,38 @@ func _gen_valle_town() -> void:
 			fh.name = "Farmhouse"
 			fh.door = Vector3(fh.cx - nrm.x * 5.0, yy, fh.cz - nrm.y * 5.0)
 			fh.door_dir = Vector3(-nrm.x, 0, -nrm.y)
+
+
+## Ocean-drive look for the coast and the centre: pastel stucco (pink, peach, aqua, mint,
+## lavender, lemon) and neon trim on the hotels, towers and bigger buildings by the beach.
+const PASTELS := [Color(1.0, 0.72, 0.8), Color(1.0, 0.8, 0.66), Color(0.66, 0.92, 0.94), Color(0.72, 0.95, 0.8),
+	Color(0.84, 0.76, 1.0), Color(1.0, 0.95, 0.7), Color(0.98, 0.98, 0.96)]
+
+func _vice_style() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = seed + 303
+	var stucco := [F.APT_BALCONY, F.APT_MODERN, F.HOTEL, F.VILLA_SHUTTERS, F.OFFICE_STONE, F.VILLA_GLASS]
+	for bd in buildings:
+		var d := bd.district
+		var share := 0.0
+		match d:
+			D.BEACH:
+				share = 0.85
+			D.MIDTOWN:
+				share = 0.5
+			D.DOWNTOWN:
+				share = 0.45
+			D.NORTHSIDE, D.WESTBROOK:
+				share = 0.2
+			D.KEYS, D.PALM_MESA:
+				share = 0.0
+			_:
+				continue
+		if stucco.has(bd.style) and (d == D.BEACH or d == D.MIDTOWN or d == D.PALM_MESA or r.randf() < 0.5):
+			var pc: Color = PASTELS[r.randi() % PASTELS.size()]
+			bd.tint = pc.lerp(Color.WHITE, 0.15)
+		var big := bd.h > 11.0
+		if bd.kind == K.HOTEL or bd.kind == K.CLUB:
+			share = 1.0
+		if big and r.randf() < share:
+			bd.neon = r.randi() % CityStyle.NEON.size()

@@ -73,6 +73,8 @@ static func build(o: ChunkBuilder.Out, cb: ChunkBuilder, bd: CityData.Building) 
 		var sc := 1.0 - 0.17 * t
 		var yt := y0 + h * float(fracs[t])
 		var pl := footprint(bd, sc)
+		if bd.neon >= 0:
+			_neon(o, fr, bd, pl, yb, yt, t == 0)
 		var band := -1
 		if t == 0 and bd.ground_style >= 0:
 			band = bd.ground_style
@@ -163,6 +165,47 @@ static func _walls(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: Pa
 		else:
 			_facade(mb, wa, wb, y_up, yt, nrm, style, seedf, 0.0, -nf, nb, 0.62 if (ground and gh == 0.0) else 1.0, tint)
 	return gh
+
+
+## Neon trim: a glowing strip round the top of each tier; on the lower tier of hotels and
+## towers also vertical strips at the corners and art-deco bands between floors. One quad
+## per strip (the props shader lights mode-1 colours at night, also in the far LOD skyline).
+static func _neon(o: ChunkBuilder.Out, fr: Frame, bd: CityData.Building, pl: PackedVector2Array, yb: float, yt: float, first: bool) -> void:
+	var pm := o.g("props")
+	var col: Color = CityStyle.NEON[bd.neon]
+	PropGen.mat(pm, col, 0.35, 0.0, 4.0)
+	var n := pl.size()
+	var bands: Array[float] = [yt - 0.55]
+	var deco := bd.kind == CityStyle.K.HOTEL or (bd.h > 30.0 and bd.seed % 3 == 0)
+	if first and deco and o.lod == 0 and yt - yb > 16.0:
+		bands.append(lerpf(yb, yt, 0.36))
+		bands.append(lerpf(yb, yt, 0.68))
+	for i in n:
+		var a := pl[i]
+		var b := pl[(i + 1) % n]
+		var d := b - a
+		var length := d.length()
+		if length < 1.0:
+			continue
+		var wa := fr.w2(a)
+		var wb := fr.w2(b)
+		var nrm := fr.dir(Vector2(d.y, -d.x) / length)
+		var off := Vector3(nrm.x, 0.0, nrm.z) * 0.14
+		for y in bands:
+			var th := 0.5 if y == bands[0] else 0.3
+			pm.quad(Vector3(wa.x, y - th, wa.y) + off, Vector3(wb.x, y - th, wb.y) + off, Vector3(wb.x, y, wb.y) + off, Vector3(wa.x, y, wa.y) + off,
+				nrm, Vector2(4, 0), Vector2(4, 0), Vector2(4, 0), Vector2(4, 0))
+		if first and o.lod == 0 and bd.h > 22.0 and n <= 8:
+			# vertical strip down the corner at a, facing out along the corner's diagonal
+			var pa := pl[(i + n - 1) % n]
+			var dp := (a - pa).normalized()
+			var dn := d / length
+			var diag := fr.dir((Vector2(dp.y, -dp.x) + Vector2(dn.y, -dn.x)).normalized())
+			var side := Vector3(-diag.z, 0.0, diag.x) * 0.16
+			var c := Vector3(wa.x, 0.0, wa.y) + diag * 0.2
+			var y0 := yb + minf(5.0, (yt - yb) * 0.2)
+			pm.quad(c - side + Vector3(0, y0, 0), c + side + Vector3(0, y0, 0), c + side + Vector3(0, yt - 0.6, 0), c - side + Vector3(0, yt - 0.6, 0),
+				diag, Vector2(4, 0), Vector2(4, 0), Vector2(4, 0), Vector2(4, 0))
 
 
 # --------------------------------------------------------------------- roofs

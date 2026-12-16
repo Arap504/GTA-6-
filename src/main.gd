@@ -199,24 +199,30 @@ func _process(_delta: float) -> void:
 				WorkerThreadPool.wait_for_task_completion(_boot_task)
 				Game.city = city
 				streamer.setup(city, cb)
+				printerr("boot step streamer ms ", Time.get_ticks_msec() - _t0)
 				wenv.setup(city)
+				printerr("boot step wenv ms ", Time.get_ticks_msec() - _t0)
 				if has_meta("tm"):
 					wenv.env.tonemap_mode = get_meta("tm")
 				_apply_quality()
 				streamer.build_far_async()
+				printerr("boot step far ms ", Time.get_ticks_msec() - _t0)
 				map = MapData.new()
 				map.name = "Map"
 				add_child(map)
 				map.build(city)
+				printerr("boot step map ms ", Time.get_ticks_msec() - _t0)
 				gps = Gps.new()
 				add_child(gps)
 				gps.setup(map)
 				services = Services.new()
 				add_child(services)
 				services.setup(self)
+				printerr("boot step services ms ", Time.get_ticks_msec() - _t0)
 				jobs = Jobs.new()
 				add_child(jobs)
 				jobs.setup(self)
+				printerr("boot step jobs ms ", Time.get_ticks_msec() - _t0)
 				if _args_has("maptest"):
 					var _saved := func() -> void:
 						DirAccess.make_dir_recursive_absolute(_out_dir)

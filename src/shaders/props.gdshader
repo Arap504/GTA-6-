@@ -1,6 +1,6 @@
 // Untextured props (poles, furniture, containers, cranes, trunks...).
 // COLOR.rgb = albedo, UV2.x = roughness, UV2.y = metallic,
-// UV.x: 0 normal, 1 = emissive at night (bulbs), 2 = always emissive (tunnel/signals housing), 3 = water (pools)
+// UV.x: 0 normal, 1 = emissive at night (bulbs), 2 = always emissive (tunnel/signals housing), 3 = water (pools), 4 = neon
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
@@ -23,7 +23,11 @@ void fragment() {
 	float r = UV2.x;
 	float m = UV2.y;
 	vec3 em = vec3(0.0);
-	if (mode > 0.5 && mode < 1.5) {
+	if (mode > 3.5) {
+		// neon trim: saturated glow at night, a faint pastel glow by day
+		em = col * (0.12 + night * 1.15);
+		r = 0.3;
+	} else if (mode > 0.5 && mode < 1.5) {
 		em = col * night * 2.4;
 	} else if (mode > 1.5 && mode < 2.5) {
 		em = col * 1.6;
